@@ -17,10 +17,17 @@ direction for any of these decisions.
 
 ## Decisions
 
-1. **One record per standing decision, not one architecture document.** Six records, so that a later
+1. **One record per standing decision, not one architecture document.** Ten records, so that a later
    change amends the one it contradicts and leaves the others alone. The split follows the seams a
    change is most likely to cut along: execution model, HTTP surface, state and files, lifecycle,
-   CLI transport, telemetry.
+   CLI transport, telemetry, authoring contract, configuration, deployment, and distribution.
+
+   Two candidates are deliberately *not* given records. The quality gates are already declared in
+   `.opencode/workflow/PROJECT.md` and the workflow in `0002`, so a record would repeat them; and
+   per-plugin business logic — which spreadsheet a plugin writes, which host it scrapes — belongs
+   with the plugin, not in the architecture's baseline. Details that are real but small are folded
+   into the record they belong to: the scheduler's timezone and the ten-second cycle into `0003`,
+   the Jinja template directory into `0005` and `0008`, the `PluginAdapter` log prefix into `0009`.
 2. **Records are written `Accepted`, dated, describing the code as it stands.** The purpose of this
    change is to accept the status quo, so there is no proposal period for the records themselves;
    the review of this change is where their accuracy is tested.
@@ -49,11 +56,11 @@ mechanically.
 
 - [A reconstructed record reads as if the reasoning was contemporary] → each record carries the
   reconstruction note, and "no reason is recorded" is used where that is the truth.
-- [Six records is more reading than one document] → each is short, and a later change amends only
+- [Ten records is more reading than one document] → each is short, and a later change amends only
   the one it contradicts.
 - [The records drift from the code immediately after they are written] → that is the expected life
   of a record: `core-runtime-reliability` amends the ones it changes, and the index shows which.
-- [A statement about the code turns out to be wrong] → task 3.2 checks each record against the code
+- [A statement about the code turns out to be wrong] → task 4.2 checks each record against the code
   it describes, and this change's review checks them again.
 
 ## Migration Plan

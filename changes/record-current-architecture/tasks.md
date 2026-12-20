@@ -12,8 +12,15 @@
 - [ ] 2.2 Write `docs/decisions/0007-cli-as-http-client-of-the-server.md`, status `Accepted`, with its row in the index: plugin commands marshalled into HTTP requests with their output returned, the `--server` default, the `LOCAL` in-process switch, the request timeouts, and how errors are surfaced, marking as accreted whatever no reason is recorded for
 - [ ] 2.3 Write `docs/decisions/0008-alarms-and-telemetry.md`, status `Accepted`, with its row in the index: Mailgun for alerts and alarms, retained MQTT publication of `last_run` and `last_count`, the hardcoded broker, publication before the state write and what that costs, and suppression of both in DEBUG
 
-## 3. Terminology and verification
+## 3. Authoring contract, configuration, deployment, distribution
 
-- [ ] 3.1 Fill the terminology table in `docs/decisions/README.md` for the words these records share — plugin, task, state, config, enabled and disabled, server, CLI dispatch
-- [ ] 3.2 Read each of the six records against the code it describes and correct any statement the code contradicts; confirm every record has its index row and none prescribes a change
-- [ ] 3.3 Run `{gate}` and commit this group
+- [ ] 3.1 Write `docs/decisions/0009-plugin-authoring-contract.md`, status `Accepted`, with its row in the index: the module layout, `State` and `Config` discovered by class inspection, `main` returning an item count, the task wrapper calling `plugin.execute()`, the click group named `cli`, the `PluginAdapter` logger, and the lib-owned `run` and `last-run` commands
+- [ ] 3.2 Write `docs/decisions/0010-configuration-and-secrets.md`, status `Accepted`, with its row in the index: per-plugin YAML reloaded on every execution, a config file mandatory where a `Config` class is declared, environment variables for credentials and paths, the app-level disabled list in the XDG config directory, and the environment-specific values kept as module constants
+- [ ] 3.3 Write `docs/decisions/0011-deployment-and-network-trust-model.md`, status `Accepted`, with its row in the index: one container for scheduler and API, Caddy terminating TLS from an internal CA, state on a named volume with config and templates read-only, and no authentication on the HTTP surface so network reachability is the only access control
+- [ ] 3.4 Write `docs/decisions/0012-vendored-libraries-and-distribution.md`, status `Accepted`, with its row in the index: `gmsa` and `transto` as editable submodules and git dependencies, the Docker multi-stage wheel build, and `uv tool` installing a snapshot of the CLI rather than tracking the checkout
+
+## 4. Terminology and verification
+
+- [ ] 4.1 Fill the terminology table in `docs/decisions/README.md` for the words these records share — plugin, task, state, config, enabled and disabled, server, CLI dispatch
+- [ ] 4.2 Read each of the ten records against the code it describes and correct any statement the code contradicts; confirm every record has its index row and none prescribes a change
+- [ ] 4.3 Run `{gate}` and commit this group

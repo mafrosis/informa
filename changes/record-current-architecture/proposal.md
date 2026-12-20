@@ -18,7 +18,7 @@ consciously chosen, so that future changes are made deliberately.
 
 ## What Changes
 
-Write six decision records in `docs/decisions/`, each describing the system as it stands at this
+Write ten decision records in `docs/decisions/`, each describing the system as it stands at this
 change, each with status `Accepted` and its row in `docs/decisions/README.md`:
 
 - `0003` — the async plugin model as implemented with Rocketry: one asyncio process hosting uvicorn
@@ -40,6 +40,21 @@ change, each with status `Accepted` and its row in `docs/decisions/README.md`:
 - `0008` — alarm and telemetry channels: Mailgun for alerts and alarms, the retained MQTT
   publication of `last_run` and `last_count`, the hardcoded broker, and the suppression of both
   when the logger is in DEBUG.
+- `0009` — the plugin authoring contract every plugin is written against: a module under
+  `informa.plugins`, optional `State` and `Config` dataclasses discovered by class inspection, a
+  `main` returning an item count, a task wrapper calling `plugin.execute()`, a click group named
+  `cli`, a `PluginAdapter` logger, and the lib-owned `run` and `last-run` commands added to it.
+- `0010` — configuration and secrets: per-plugin YAML files reloaded on every execution, a config
+  file being mandatory for plugins that declare a `Config` class, environment variables for
+  credentials and paths, the app-level disabled list in the XDG config directory, and the
+  environment-specific values that live as module constants instead.
+- `0011` — deployment and the network trust model: one container running scheduler and API
+  together, Caddy terminating TLS from an internal CA, state on a named volume with config and
+  templates mounted read-only, and an HTTP surface — including `admin` and every `/cli/...` route —
+  with no authentication, so network reachability is the only access control.
+- `0012` — vendored libraries and distribution: `gmsa` and `transto` as git submodules installed
+  editable, also declared as git dependencies, the Docker multi-stage wheel build, and the CLI
+  installed with `uv tool`, which snapshots the code rather than tracking the checkout.
 
 Fill the terminology table in `docs/decisions/README.md` so the words these records share mean one
 thing, and check every record against the code it describes.
