@@ -1,3 +1,6 @@
+# bun installs to ~/.bun/bin; make's /bin/sh does not read the user's shell rc
+export PATH := $(HOME)/.bun/bin:$(PATH)
+
 .PHONY: lint
 lint:
 	hatch fmt --preview
@@ -5,6 +8,14 @@ lint:
 .PHONY: typecheck
 typecheck:
 	hatch run test:mypy
+
+.PHONY: check
+check:
+	ruff check informa
+
+.PHONY: wf-test
+wf-test:
+	cd .opencode && bun test tests/
 
 .PHONY: test
 test:
