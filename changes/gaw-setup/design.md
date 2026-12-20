@@ -2,7 +2,8 @@
 
 ## Context
 
-The bundle is installed and verified (188 pass / 1 skip / 0 fail) but untracked. `PROJECT.md` is
+The bundle is installed and its tests run green (0 fail, re-verified at review — the case count is
+upstream's and is not pinned here; `make wf-test` re-runs it), but the bundle is untracked. `PROJECT.md` is
 bootstrapped and committed with `{lint}` = `ruff check informa`, `{test}` = `make test`, a
 conditional `make typecheck` gate on `informa/`, and `{decisions-dir}` = `docs/decisions`. The
 Makefile today has `lint` (the formatter), `typecheck`, `test`, `dist`, `build` — no ruff-check
@@ -32,6 +33,15 @@ change to how `informa` itself builds or runs.
 3. **Lint gets its own `make check` target** rather than being folded into `make lint`, which is
    the formatter per this repo's convention (`hatch fmt --preview`). Keeping the two names
    distinct preserves the existing meaning of `make lint` and gives `{lint}` an entry point.
+4. **`{format}` runs path-scoped during this change** (`hatch fmt --preview <paths>`), never
+   tree-wide. Measured at review: the two lint configs are not interchangeable — `ruff check`
+   reads the repo's `ruff.toml` (clean on `informa/`), while `hatch fmt` uses hatch's internal
+   static-analysis config with a broader ruleset and is currently red tree-wide (pre-existing
+   findings in tracked files as of 2026-12-20), and it fixes files in place even in some check
+   modes. Run tree-wide it would rewrite the user's unrelated untracked work. This change's
+   touched files are non-Python (Makefile, README, markdown), so the scoped check is a no-op.
+   The tree-wide redness is standing repo debt, not this change's; fixing it is a separate
+   change if wanted.
 
 **Record obligations**: no decision records exist yet, so nothing is contradicted and no
 amendments are owed. The change creates `{decisions-dir}` on first use (task 3.2) and writes

@@ -2,13 +2,13 @@
 
 ## 1. Track the bundle
 
-- [ ] 1.1 Commit the `.opencode/` bundle verbatim as installed from github.com/mafrosis/gaw, after confirming the tree holds no secrets or generated files
+- [ ] 1.1 Commit the `.opencode/` bundle verbatim as installed from github.com/mafrosis/gaw (tree confirmed free of secrets and generated files at review; `workflow/PROJECT.md` is already tracked, so staging `.opencode` picks up the remainder)
 
 ## 2. Wire the tooling
 
 - [ ] 2.1 Add a `check` Makefile target running `ruff check informa`, the `{lint}` entry point
 - [ ] 2.2 Add a `wf-test` Makefile target running `cd .opencode && bun test tests/`
-- [ ] 2.3 Point `{lint}` in `.opencode/workflow/PROJECT.md` at `make check` (direct workflow edit, `docs(wf):` commit)
+- [ ] 2.3 Point `{lint}` in `.opencode/workflow/PROJECT.md` at `make check` (direct workflow edit — its own `docs(wf):` commit, separate from this group's tooling commit; bundle tests green first)
 
 ## 3. Document and record
 

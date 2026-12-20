@@ -28,7 +28,8 @@ decisions.
 
 ## Impact
 
-- Affected: `Makefile`, `README.md`, `.opencode/**` (newly tracked), `docs/decisions/**` (new).
+- Affected: `Makefile`, `README.md`, `.opencode/**` (newly tracked, except `workflow/PROJECT.md`, already
+  tracked since bootstrap), `docs/decisions/**` (new).
   No production code under `informa/` changes.
 - Dependencies: none added to the package. Bun becomes a documented development prerequisite —
   it is already installed and already required to run the bundle's tests.
