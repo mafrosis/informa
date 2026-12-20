@@ -1,11 +1,5 @@
 # core-runtime-reliability
 
-**Precondition:** `make typecheck` must pass before task group 2 starts. `PROJECT.md` requires it
-for every change touching `informa/`, and at proposal time it fails with mypy errors in 17 files,
-none of them from this change. Group 1 (records only) is not blocked. The precondition is cleared by
-a separate change that makes the typecheck pass, or by a decision to fold that work into this
-change as a task group.
-
 ## Why
 
 A review of the core on 2026-12-19 found that the runtime is unreliable in ways every plugin
@@ -17,6 +11,11 @@ in, so the contracts behind the fixes are recorded first and the core is repaire
 
 ## What Changes
 
+- **The typecheck gate is made green first.** `make typecheck` currently fails with mypy errors in
+  17 files, none of them from this change, and `PROJECT.md` requires it for every change touching
+  `informa/`. The existing errors are fixed with type annotations and narrowing only, in their own
+  task group ahead of the behavioural work. Where an error comes from the version of a type-stub or
+  typechecking package rather than from this code, that package is pinned instead.
 - **Plugins run off the API event loop.** Scheduled plugin executions run in worker threads, so
   health checks, `admin` and `/cli/...` requests are answered while a plugin is busy. Plugins no
   longer rely on the process working directory: `execute` stops changing directory and every
@@ -46,20 +45,24 @@ in, so the contracts behind the fixes are recorded first and the core is repaire
 - **The plugin contract violations the new checks expose are fixed**: `dans.stats`,
   `tob.parse` and `f1torrents.get_torrents` take the plugin object, and the two `slsk` commands
   that corrupt or mis-read state (`rename_user_pattern`, `remove_completed`) are corrected.
-- Four decision records, `0003`–`0006`, are written for the contracts above and accepted once
-  their tests pass.
+- Seven decision records. Three record the architecture as it stands, so the reasoning behind it
+  stops living only in the code: `0003` the async plugin model as implemented with Rocketry, `0004`
+  FastAPI as an alternate or dual-purpose plugin surface, and `0005` the use of dataclasses with
+  JSON rendering for plugin state. Four record the contracts above, `0006`–`0009`, and all seven are
+  accepted once their tests pass (for `0003`–`0005`, the tests that pin the behaviour they describe).
 
 ## Impact
 
 - Affected: `informa/main.py`, `informa/cli.py`, `informa/admin.py`,
-  `informa/lib/plugin.py`, `informa/lib/utils.py`, `informa/exceptions.py`, the four plugins named
-  above, `informa/plugins/kindle_gcal.py` (its screenshot is awaited instead of scheduled on a
-  loop that is about to close), `README.md`, `docs/decisions/`, and the tests under `test/`.
-- Dependencies: none added or changed.
+  `informa/lib/plugin.py`, `informa/lib/utils.py`, `informa/lib/pretty.py`, `informa/exceptions.py`,
+  every plugin for annotation-only typecheck fixes, the four plugins named below for behaviour,
+  `informa/plugins/kindle_gcal.py` (its screenshot is awaited instead of scheduled on a loop that is
+  about to close), `pyproject.toml` (only if a type-stub or typechecking package needs pinning),
+  `README.md`, `docs/decisions/`, and the tests under `test/`.
+- Dependencies: none added; a type-stub or typechecking package may have its version pinned.
 - Gate: every task group from 2 onward touches `informa/` and therefore commits only with
-  `make typecheck` green. The typecheck is red across the tree today (mypy errors in 17 files, among
-  them the plugins this change edits); fixing that is not this change's objective and is recorded
-  as a precondition above.
+  `make typecheck` green. Group 2 exists to make that true; later groups must keep it true, and
+  `{gate}` runs `{format}` first so a formatter change is typechecked before it is committed.
 - Operational: the server and the CLI must be upgraded together, because the CLI's error handling
   depends on the server's response codes; an older CLI against the new server keeps working but
   shows the old bare error text. `INFORMA_SERVER=http://127.0.0.1:3000` replaces the `LOCAL`
@@ -72,3 +75,6 @@ in, so the contracts behind the fixes are recorded first and the core is repaire
 - Also out of scope: authentication for the admin and CLI-over-HTTP endpoints, a persistent volume
   for the persisted enable/disable config in `docker-compose.yml`, and a background-job model for
   long-running `run`.
+- Also out of scope: changing which plugin model is primary. `0003`–`0005` record the model as it
+  stands — Rocketry for scheduled work, FastAPI for HTTP, either or both per plugin. Making
+  FastAPI the primary model, or replacing Rocketry, would be a new decision and its own record.

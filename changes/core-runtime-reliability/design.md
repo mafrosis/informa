@@ -90,12 +90,48 @@ rewriting the CLI transport (it stays an HTTP POST of the command's parameters p
     the routes it added on the plugin; `disable_plugin` removes those route objects by identity.
     *Alternative rejected*: matching by path prefix, which removes another plugin's routes when one
     prefix is a prefix of the other and cannot be repeated without duplicates.
+14. **The existing typecheck debt is cleared inside this change, in its own group, before any
+    behavioural work.** `PROJECT.md` makes `make typecheck` a condition of every commit that touches
+    `informa/`, so no later group can land while it is red. The fixes are annotations and narrowing
+    with no behaviour change, committed alone so they are reviewable as such; an error that comes
+    from a type-stub or typechecking package's version is answered by pinning that package in
+    `pyproject.toml`, not by a workaround in code. *Alternative rejected*: a separate
+    `typecheck-green` change first — it serialises a typing-only change ahead of all reliability
+    work, and the owner chose to fold it in.
 
 **Record obligations**: decisions 1–4, 5–9, 10–11 and 12–13 each constrain changes nobody has
 proposed yet and each rejects an alternative the code cannot show, so each is recorded rather than
-left here: decision 1–4 in record `0003` (run plugins off the API event loop), 5–9 in `0004` (the
-CLI client/server contract), 10–11 in `0005` (server-owned, durable plugin state) and 12–13 in
-`0006` (isolating plugin load and lifecycle failures). Of the existing records, `0001` names no
+left here: decision 1–4 in record `0006` (run plugins off the API event loop), 5–9 in `0007` (the
+CLI client/server contract), 10–11 in `0008` (server-owned, durable plugin state) and 12–13 in
+`0009` (isolating plugin load and lifecycle failures).
+
+Three further decisions were taken before this repository kept records and have nowhere but the
+code to be read. They are recorded here as they stand, ahead of the records that build on them:
+
+- **`0003` — the async plugin model as implemented with Rocketry.** One asyncio process hosts both
+  uvicorn and Rocketry; a plugin is a module under `informa.plugins` that registers tasks with
+  `@app.task`; each task calls `InformaPlugin.execute`, which calls the plugin's synchronous `main`.
+  The record states where task code runs in relation to the event loop as a consequence with its
+  cost, and leaves the placement to `0006`, so that no sentence in it is made false by this change.
+- **`0004` — FastAPI as an alternate or dual-purpose plugin surface.** A plugin may expose
+  scheduled tasks, an HTTP API router registered with `@app.api`, CLI commands, or any combination;
+  an API-only plugin such as `mp3` is as valid as a scheduled one. One FastAPI application hosts
+  every plugin router, the `/admin` routes and the `/cli/...` routes that carry CLI commands, so the
+  CLI is itself an HTTP client of the same application. The record leaves which CLI routes exist for
+  a disabled plugin to `0007`.
+- **`0005` — dataclasses with JSON rendering for plugin state.** State and configuration are
+  dataclasses deriving from `StateBase` and `ConfigBase`, serialised with `dataclasses-json`; each
+  plugin's state is one JSON file under `STATE_DIR`, written with `orjson`, with defined conversions
+  for `Decimal`, `set`, `date` and `datetime`. `0008` changes how and when that file is written, not
+  its format, and does not amend `0005`.
+
+For these three the alternatives considered are reconstructed from the code and the git history,
+and each record says so: a record may state what was decided and what it cost, but must not invent
+a measurement or a debate that was never written down.
+
+Decision 14 is local to this change: how its own gate is cleared constrains no later change.
+
+Of the existing records, `0001` names no
 symbol this design names, and `0002` is accounted for: this change is not meta-work (it changes what
 a user of the CLI and server observes), and because it touches `informa/` it runs the `make
 typecheck` conditional gate that record declares. No sentence in either record is made false, so no
@@ -109,10 +145,16 @@ checked mechanically.
 
 ## Risks / Trade-offs
 
-- [The `informa/` conditional gate cannot pass until the existing mypy errors are fixed] → recorded
-  as a precondition in `proposal.md`; a few of the errors sit in code this change rewrites
-  (`InformaPlugin.wrap_cli`, `Informa.task`, `InformaPlugin.__post_init__`) and disappear with it,
-  but the bulk is unrelated typing debt and belongs to its own change.
+- [The reasoning behind `0003`–`0005` was never written down, so their "alternatives considered"
+  can only be reconstructed] → each record says which parts are reconstructed, and proposal review
+  confirms or corrects them before they are accepted in task group 8.
+- [Annotation fixes drift into behaviour changes] → task group 2 is limited to annotations and
+  narrowing, is committed on its own with `make test` unchanged, and records its baseline error
+  count in the commit message.
+- [A type-stub or typechecking package updates out of band and turns the gate red between runs] →
+  such an error is answered by pinning the package's version in the hatch `test` environment, and
+  `{gate}` runs `{format}` before `make typecheck` so a formatter's change is never committed
+  un-typechecked.
 - [Thread execution surfaces latent shared-state bugs in plugins that assumed nothing else ran] →
   the working-directory assumption is removed in this change (decision 2); other shared state is
   confined to the per-plugin lock (decision 4) and reviewed per plugin in `plugin-bugfixes`.
