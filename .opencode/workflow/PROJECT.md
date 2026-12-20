@@ -14,7 +14,7 @@ unrun check and a passing one must not read alike.
 | Slot | Command here | Required | When |
 |---|---|---|---|
 | `{format}` | `make lint` | yes | before every commit; formats the source in place |
-| `{lint}` | `ruff check informa` | yes | before every commit |
+| `{lint}` | `make check` | yes | before every commit |
 | `{test}` | `make test` | yes | before every commit; the main test suite |
 | `{coverage}` | | no | writes a coverage profile; run before `{coverage-gaps}` |
 | `{coverage-gaps}` | | no | lists uncovered lines for one package or module, from `{coverage}`'s profile |
@@ -53,8 +53,8 @@ Anything a step needs to know that the tables cannot say — a suite that needs 
 command that takes an unusual argument, a check that is informational rather than a gate.
 
 - `{test}` runs pytest inside the hatch `test` env (Python 3.13, installed with uv); `make test`
-  is its entry point. `{lint}` is currently the bare `ruff check` command — a Makefile target
-  wrapping it is pending in the `gaw-setup` change.
+  is its entry point. `{lint}` is `make check` (ruff check via the Makefile; the bare
+  `ruff check informa` command it wraps passes clean).
 - CI (`.github/workflows/build.yml`) only builds and pushes the Docker image; it runs no tests
   and no typecheck.
 - `gmsa/` and `transto/` are vendored editable git dependencies, excluded from ruff and not

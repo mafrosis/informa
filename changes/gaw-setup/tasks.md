@@ -8,7 +8,7 @@
 
 - [x] 2.1 Add a `check` Makefile target running `ruff check informa`, the `{lint}` entry point
 - [x] 2.2 Add a `wf-test` Makefile target running `cd .opencode && bun test tests/`
-- [ ] 2.3 Point `{lint}` in `.opencode/workflow/PROJECT.md` at `make check` (direct workflow edit — its own `docs(wf):` commit, separate from this group's tooling commit; bundle tests green first)
+- [x] 2.3 Point `{lint}` in `.opencode/workflow/PROJECT.md` at `make check` (direct workflow edit — its own `docs(wf):` commit, separate from this group's tooling commit; bundle tests green first)
 
 ## 3. Document and record
 
