@@ -101,24 +101,28 @@ rewriting the CLI transport (it stays an HTTP POST of the command's parameters p
 
 **Record obligations**: decisions 1–4, 5–9, 10–11 and 12–13 each constrain changes nobody has
 proposed yet and each rejects an alternative the code cannot show, so each is recorded rather than
-left here: decision 1–4 in record `0009` (run plugins off the API event loop), 5–9 in `0010` (the
-CLI client/server contract), 10–11 in `0011` (server-owned, durable plugin state) and 12–13 in
-`0012` (isolating plugin load and lifecycle failures).
+left here: decision 1–4 in the record 'Run plugins off the API event loop', 5–9 in 'Define the CLI
+client/server contract', 10–11 in 'Server-owned, durable plugin state' and 12–13 in 'Isolate plugin
+load and lifecycle failures'. These four are numbered at write time, after the standing set, so
+adding a standing record does not renumber them.
 
 The standing architecture these decisions change is recorded by `record-current-architecture`,
 which lands first: `0003` the execution model, `0004` the HTTP surface, `0005` state and files,
-`0006` discovery and lifecycle, `0007` the CLI transport, `0008` alarms and telemetry. This change
+`0006` discovery and lifecycle, `0007` the CLI transport, `0008` alarms and telemetry. It also
+records the authoring contract (`0009`), configuration (`0010`), deployment (`0011`) and
+distribution (`0012`); of those only `0009` is contradicted here. This change
 therefore owes **amendments**, not just new records:
 
 - `0003` and `0005`, amended in task group 4 — task code no longer runs on the shared event loop,
-  and `execute` no longer changes the working directory; `0009` is the amending record.
+  and `execute` no longer changes the working directory; 'Run plugins off the API event loop' is the amending record.
 - `0007`, amended in group 5 — the `LOCAL` switch, the timeouts and the error semantics are
-  replaced; `0010` amends it.
+  replaced; 'Define the CLI client/server contract' amends it.
 - `0005` and `0008`, amended in group 6 — the state write is atomic and precedes MQTT publication,
-  which is no longer hardcoded to one broker; `0011` amends them. `0005`'s statements about the
+  which is no longer hardcoded to one broker; 'Server-owned, durable plugin state' amends them. `0005`'s statements about the
   on-disk format stand, so only the file-handling sentences are amended.
-- `0006`, amended in group 7 — an import failure is no longer fatal to the CLI, and routes are
-  tracked and removed by identity; `0012` amends it.
+- `0006` and `0009`, amended in group 7 — an import failure is no longer fatal to the CLI, routes
+  are tracked and removed by identity, and `run` and `last-run` are no longer added to plugins
+  without `main`; 'Isolate plugin load and lifecycle failures' amends them.
 
 `0004` is cited but not amended: a plugin may still expose any combination of surfaces, and one
 application still hosts them.

@@ -1,7 +1,7 @@
 # core-runtime-reliability
 
-**Precondition:** `record-current-architecture` lands first. It writes records `0003`–`0008`
-describing the system as it stands, which this change's records cite and amend.
+**Precondition:** `record-current-architecture` lands first. It writes the standing records
+describing the system as it is, which this change's records cite and amend.
 
 ## Why
 
@@ -48,9 +48,10 @@ in, so the contracts behind the fixes are recorded first and the core is repaire
 - **The plugin contract violations the new checks expose are fixed**: `dans.stats`,
   `tob.parse` and `f1torrents.get_torrents` take the plugin object, and the two `slsk` commands
   that corrupt or mis-read state (`rename_user_pattern`, `remove_completed`) are corrected.
-- Four decision records, `0009`–`0012`, are written for the contracts above, each citing the record
-  of the standing architecture it changes, and accepted once their tests pass. The standing records
-  this change contradicts — `0003`, `0005`, `0006`, `0007` and `0008` — are marked
+- Four decision records are written for the contracts above, numbered after the standing set at
+  write time and referred to by title until then, each citing the record of the standing
+  architecture it changes, and accepted once their tests pass. The standing records
+  this change contradicts — `0003`, `0005`, `0006`, `0007`, `0008` and `0009` — are marked
   `Accepted (amended)` in the task group whose work contradicts them.
 
 ## Impact
