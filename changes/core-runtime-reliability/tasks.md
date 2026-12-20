@@ -1,14 +1,14 @@
 # core-runtime-reliability — tasks
 
-## 1. Record the architecture as it stands, and the contracts built on it
+**Precondition:** `record-current-architecture` lands first, so that records `0003`–`0008` exist for
+this change's records to cite and amend.
 
-- [ ] 1.1 Write decision record `0003` "Async plugin model on Rocketry" in `docs/decisions/` with status `Proposed` and its row in `docs/decisions/README.md`: one asyncio process hosting uvicorn and Rocketry, plugins as modules registering tasks with `@app.task`, a synchronous `main` called through `InformaPlugin.execute`, the alternatives to Rocketry, and the cost of running task code on the shared event loop — written so that no sentence is made false by record `0006`, and saying which alternatives are reconstructed from the code rather than from a written debate
-- [ ] 1.2 Write decision record `0004` "FastAPI as a plugin surface" with status `Proposed` and its row in the index: a plugin may expose scheduled tasks, an HTTP API router, CLI commands or any combination, API-only plugins are valid, one FastAPI application hosts every plugin router plus `/admin` and the `/cli/...` bridge, and the alternatives to serving plugins from one application — again marking reconstructed alternatives
-- [ ] 1.3 Write decision record `0005` "Dataclasses with JSON rendering for plugin state" with status `Proposed` and its row in the index: `StateBase` and `ConfigBase`, `dataclasses-json` (de)serialisation, one JSON file per plugin under `STATE_DIR` written with `orjson`, the `Decimal`, `set`, `date` and `datetime` conversions, and the alternatives to JSON files — again marking reconstructed alternatives
-- [ ] 1.4 Write decision record `0006` "Run plugins off the API event loop" (design decisions 1–4) with status `Proposed`, and add its row to the index
-- [ ] 1.5 Write decision record `0007` "Define the CLI client/server contract" (decisions 5–9) with status `Proposed`, and add its row to the index
-- [ ] 1.6 Write decision record `0008` "Server-owned, durable plugin state" (decisions 10–11) with status `Proposed`, and add its row to the index
-- [ ] 1.7 Write decision record `0009` "Isolate plugin load and lifecycle failures" (decisions 12–13) with status `Proposed`, and add its row to the index
+## 1. Record the contracts built on the standing architecture
+
+- [ ] 1.1 Write decision record `0009` "Run plugins off the API event loop" (design decisions 1–4) with status `Proposed`, citing record `0003` and naming the sentences in it that this record changes, and add its row to `docs/decisions/README.md`
+- [ ] 1.2 Write decision record `0010` "Define the CLI client/server contract" (decisions 5–9) with status `Proposed`, citing record `0007`, and add its row to the index
+- [ ] 1.3 Write decision record `0011` "Server-owned, durable plugin state" (decisions 10–11) with status `Proposed`, citing records `0005` and `0008`, and add its row to the index
+- [ ] 1.4 Write decision record `0012` "Isolate plugin load and lifecycle failures" (decisions 12–13) with status `Proposed`, citing record `0006`, and add its row to the index
 
 ## 2. Make the typecheck gate green
 
@@ -33,7 +33,8 @@
 - [ ] 4.3 Add a failing test that `InformaPlugin.execute` with a relative `STATE_DIR` leaves the process working directory unchanged, writes state under the resolved directory and creates no nested `state` directory; then remove the `contextlib.chdir` call and the hardcoded directory creation from `execute` and `write_state`, resolving `STATE_DIR` and `CONFIG_DIR` to absolute paths where they are read
 - [ ] 4.4 Add a failing test that `slsk.fetch_user_file_listing` writes its cache file under the plugin's state directory regardless of the working directory; then give it the state directory as a parameter and write the cache there
 - [ ] 4.5 Add a failing test that `kindle_gcal.main` runs `capture` to completion before returning; then replace `asyncio.ensure_future` with `asyncio.run`
-- [ ] 4.6 Run `{gate}` including `make typecheck`, and commit this group
+- [ ] 4.6 Mark records `0003` and `0005` `Accepted (amended)` wherever this group makes a sentence in them false, with an amendment block naming `0009` and what it changes, and update their index rows
+- [ ] 4.7 Run `{gate}` including `make typecheck`, and commit this group
 
 ## 5. CLI client/server contract
 
@@ -45,7 +46,8 @@
 - [ ] 5.6 Implement the `--timeout`, `INFORMA_SERVER` and `--local` options in `informa/cli.py` and `InformaPlugin.wrap_cli`, replacing every `LOCAL` check including the `admin` commands, and update the `runner` fixture in `test/conftest.py` accordingly
 - [ ] 5.7 Make the `admin` commands use the root timeout, report a non-JSON error body as its status line instead of raising, and show load-error and invalid-state plugins in `admin list`
 - [ ] 5.8 Add a failing test that `InformaPlugin.execute` returns the item count on success and the exception on failure; then make `run` print `Ran <plugin>: N items` or the error and exit 1 on failure, without sending an alarm email when started from the CLI
-- [ ] 5.9 Run `{gate}` including `make typecheck`, and commit this group
+- [ ] 5.9 Mark record `0007` `Accepted (amended)` wherever this group makes a sentence in it false, with an amendment block naming `0010` and what it changes, and update its index row
+- [ ] 5.10 Run `{gate}` including `make typecheck`, and commit this group
 
 ## 6. Durable, server-owned plugin state
 
@@ -54,17 +56,19 @@
 - [ ] 6.3 Add a failing test that a refused MQTT connection does not prevent `write_state` from completing and is logged as a warning; then publish to MQTT after the state write and read the broker host from `MQTT_HOST`, defaulting to the current host
 - [ ] 6.4 Add a failing test that a corrupt state file makes `load_state` raise `StateJsonDecodeError` naming the plugin and file, while importing `informa.cli`, listing plugins and loading every other plugin still succeed; then remove the state read from `InformaPlugin.__post_init__` and read `last_run` and `last_count` on demand
 - [ ] 6.5 Add a failing test that a second `InformaPlugin.execute` on the same plugin while one is running raises `PluginAlreadyRunning`, and that the CLI surface reports it as 409; then add the per-plugin lock and the exception
-- [ ] 6.6 Run `{gate}` including `make typecheck`, and commit this group
+- [ ] 6.6 Mark records `0005` and `0008` `Accepted (amended)` wherever this group makes a sentence in them false, with an amendment block naming `0011` and what it changes, and update their index rows
+- [ ] 6.7 Run `{gate}` including `make typecheck`, and commit this group
 
 ## 7. Plugin loading and lifecycle isolation
 
 - [ ] 7.1 Add a failing test that a plugin module raising `ImportError` on import is recorded with its error on `Informa`, is shown by `plugin_list`, and does not prevent the remaining plugins from loading; then make `Informa.init` tolerate any import exception
 - [ ] 7.2 Add a failing test that disabling then re-enabling `kindle_gcal` three times leaves exactly one copy of each of its API routes and no CLI routes are removed; then record the routes `enable_plugin` adds on the plugin and remove those objects in `disable_plugin`
 - [ ] 7.3 Add a failing test that `run` and `last-run` are absent from a plugin without `main` (such as `mp3`) and that a command failing the parameter check is dropped with a logged error; then implement both in `Informa.configure_cli`
-- [ ] 7.4 Run `{gate}` including `make typecheck`, and commit this group
+- [ ] 7.4 Mark record `0006` `Accepted (amended)` wherever this group makes a sentence in it false, with an amendment block naming `0012` and what it changes, and update its index row
+- [ ] 7.5 Run `{gate}` including `make typecheck`, and commit this group
 
 ## 8. Operator documentation and record acceptance
 
 - [ ] 8.1 Add an operator section to `README.md`: choosing a server (`--server`, `INFORMA_SERVER`, the default), `--local`, `--timeout` and `run`'s timeout, exit codes and error output, behaviour on a disabled plugin, `MQTT_HOST`, that remote command paths refer to the server, and how to repair an unreadable state file including the `slsk` case
-- [ ] 8.2 Confirm records `0003`–`0005` still describe the code as it now stands, then set records `0003`–`0009` to `Accepted` and update their rows in `docs/decisions/README.md`
+- [ ] 8.2 Set records `0009`–`0012` to `Accepted` and update their rows in `docs/decisions/README.md`, checking that every standing record this change contradicted is marked amended
 - [ ] 8.3 Run `{gate}`, and commit this group

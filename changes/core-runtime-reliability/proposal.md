@@ -1,5 +1,8 @@
 # core-runtime-reliability
 
+**Precondition:** `record-current-architecture` lands first. It writes records `0003`–`0008`
+describing the system as it stands, which this change's records cite and amend.
+
 ## Why
 
 A review of the core on 2026-12-19 found that the runtime is unreliable in ways every plugin
@@ -45,11 +48,10 @@ in, so the contracts behind the fixes are recorded first and the core is repaire
 - **The plugin contract violations the new checks expose are fixed**: `dans.stats`,
   `tob.parse` and `f1torrents.get_torrents` take the plugin object, and the two `slsk` commands
   that corrupt or mis-read state (`rename_user_pattern`, `remove_completed`) are corrected.
-- Seven decision records. Three record the architecture as it stands, so the reasoning behind it
-  stops living only in the code: `0003` the async plugin model as implemented with Rocketry, `0004`
-  FastAPI as an alternate or dual-purpose plugin surface, and `0005` the use of dataclasses with
-  JSON rendering for plugin state. Four record the contracts above, `0006`–`0009`, and all seven are
-  accepted once their tests pass (for `0003`–`0005`, the tests that pin the behaviour they describe).
+- Four decision records, `0009`–`0012`, are written for the contracts above, each citing the record
+  of the standing architecture it changes, and accepted once their tests pass. The standing records
+  this change contradicts — `0003`, `0005`, `0006`, `0007` and `0008` — are marked
+  `Accepted (amended)` in the task group whose work contradicts them.
 
 ## Impact
 
@@ -75,6 +77,6 @@ in, so the contracts behind the fixes are recorded first and the core is repaire
 - Also out of scope: authentication for the admin and CLI-over-HTTP endpoints, a persistent volume
   for the persisted enable/disable config in `docker-compose.yml`, and a background-job model for
   long-running `run`.
-- Also out of scope: changing which plugin model is primary. `0003`–`0005` record the model as it
-  stands — Rocketry for scheduled work, FastAPI for HTTP, either or both per plugin. Making
+- Also out of scope: recording the architecture as it stands, which is
+  `record-current-architecture` and lands first; and changing which plugin model is primary. Making
   FastAPI the primary model, or replacing Rocketry, would be a new decision and its own record.

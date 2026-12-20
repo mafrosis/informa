@@ -101,33 +101,27 @@ rewriting the CLI transport (it stays an HTTP POST of the command's parameters p
 
 **Record obligations**: decisions 1–4, 5–9, 10–11 and 12–13 each constrain changes nobody has
 proposed yet and each rejects an alternative the code cannot show, so each is recorded rather than
-left here: decision 1–4 in record `0006` (run plugins off the API event loop), 5–9 in `0007` (the
-CLI client/server contract), 10–11 in `0008` (server-owned, durable plugin state) and 12–13 in
-`0009` (isolating plugin load and lifecycle failures).
+left here: decision 1–4 in record `0009` (run plugins off the API event loop), 5–9 in `0010` (the
+CLI client/server contract), 10–11 in `0011` (server-owned, durable plugin state) and 12–13 in
+`0012` (isolating plugin load and lifecycle failures).
 
-Three further decisions were taken before this repository kept records and have nowhere but the
-code to be read. They are recorded here as they stand, ahead of the records that build on them:
+The standing architecture these decisions change is recorded by `record-current-architecture`,
+which lands first: `0003` the execution model, `0004` the HTTP surface, `0005` state and files,
+`0006` discovery and lifecycle, `0007` the CLI transport, `0008` alarms and telemetry. This change
+therefore owes **amendments**, not just new records:
 
-- **`0003` — the async plugin model as implemented with Rocketry.** One asyncio process hosts both
-  uvicorn and Rocketry; a plugin is a module under `informa.plugins` that registers tasks with
-  `@app.task`; each task calls `InformaPlugin.execute`, which calls the plugin's synchronous `main`.
-  The record states where task code runs in relation to the event loop as a consequence with its
-  cost, and leaves the placement to `0006`, so that no sentence in it is made false by this change.
-- **`0004` — FastAPI as an alternate or dual-purpose plugin surface.** A plugin may expose
-  scheduled tasks, an HTTP API router registered with `@app.api`, CLI commands, or any combination;
-  an API-only plugin such as `mp3` is as valid as a scheduled one. One FastAPI application hosts
-  every plugin router, the `/admin` routes and the `/cli/...` routes that carry CLI commands, so the
-  CLI is itself an HTTP client of the same application. The record leaves which CLI routes exist for
-  a disabled plugin to `0007`.
-- **`0005` — dataclasses with JSON rendering for plugin state.** State and configuration are
-  dataclasses deriving from `StateBase` and `ConfigBase`, serialised with `dataclasses-json`; each
-  plugin's state is one JSON file under `STATE_DIR`, written with `orjson`, with defined conversions
-  for `Decimal`, `set`, `date` and `datetime`. `0008` changes how and when that file is written, not
-  its format, and does not amend `0005`.
+- `0003` and `0005`, amended in task group 4 — task code no longer runs on the shared event loop,
+  and `execute` no longer changes the working directory; `0009` is the amending record.
+- `0007`, amended in group 5 — the `LOCAL` switch, the timeouts and the error semantics are
+  replaced; `0010` amends it.
+- `0005` and `0008`, amended in group 6 — the state write is atomic and precedes MQTT publication,
+  which is no longer hardcoded to one broker; `0011` amends them. `0005`'s statements about the
+  on-disk format stand, so only the file-handling sentences are amended.
+- `0006`, amended in group 7 — an import failure is no longer fatal to the CLI, and routes are
+  tracked and removed by identity; `0012` amends it.
 
-For these three the alternatives considered are reconstructed from the code and the git history,
-and each record says so: a record may state what was decided and what it cost, but must not invent
-a measurement or a debate that was never written down.
+`0004` is cited but not amended: a plugin may still expose any combination of surfaces, and one
+application still hosts them.
 
 Decision 14 is local to this change: how its own gate is cleared constrains no later change.
 
@@ -145,9 +139,9 @@ checked mechanically.
 
 ## Risks / Trade-offs
 
-- [The reasoning behind `0003`–`0005` was never written down, so their "alternatives considered"
-  can only be reconstructed] → each record says which parts are reconstructed, and proposal review
-  confirms or corrects them before they are accepted in task group 8.
+- [This change's records cite a baseline that does not exist until `record-current-architecture`
+  lands] → that change is the precondition in `proposal.md`; each contract record names the standing
+  record it changes, and each behavioural group carries the amendment task.
 - [Annotation fixes drift into behaviour changes] → task group 2 is limited to annotations and
   narrowing, is committed on its own with `make test` unchanged, and records its baseline error
   count in the commit message.
