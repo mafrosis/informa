@@ -46,3 +46,6 @@ moment.
 | [0003](0003-async-plugin-model-on-rocketry.md) | Async plugin model on Rocketry | Accepted |
 | [0004](0004-fastapi-as-plugin-surface.md) | FastAPI as a plugin surface | Accepted |
 | [0005](0005-plugin-state-as-dataclasses-and-json.md) | Plugin state as dataclasses and JSON | Accepted |
+| [0006](0006-plugin-discovery-and-lifecycle.md) | Plugin discovery and lifecycle | Accepted |
+| [0007](0007-cli-as-http-client-of-the-server.md) | CLI as an HTTP client of the server | Accepted |
+| [0008](0008-alarms-and-telemetry.md) | Alarms and telemetry | Accepted |
