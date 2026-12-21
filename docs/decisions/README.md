@@ -60,3 +60,7 @@ moment.
 | [0010](0010-configuration-and-secrets.md) | Configuration and secrets | Accepted |
 | [0011](0011-deployment-and-network-trust-model.md) | Deployment and network trust model | Accepted |
 | [0012](0012-vendored-libraries-and-distribution.md) | Vendored libraries and distribution | Accepted |
+| [0013](0013-run-plugins-off-the-api-event-loop.md) | Run plugins off the API event loop | Proposed |
+| [0014](0014-cli-client-server-contract.md) | Define the CLI client/server contract | Proposed |
+| [0015](0015-server-owned-durable-plugin-state.md) | Server-owned, durable plugin state | Proposed |
+| [0016](0016-isolate-plugin-load-and-lifecycle-failures.md) | Isolate plugin load and lifecycle failures | Proposed |

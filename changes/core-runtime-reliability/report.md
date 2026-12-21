@@ -1,17 +1,16 @@
 # core-runtime-reliability — report
 
-**Last stage:** review-proposal · **Next:** implement · **State:** stopped: bound
+**Last stage:** implement · **Next:** review · **State:** running
 **Updated:** 2026-12-22
 
 ## Where it stands
 
-propose ✓ · review-proposal Refine ✓ · implement — · review — · archive —
+propose ✓ · review-proposal Refine ✓ · implement 4/47 · review — · archive —
 
 ## Waiting on you
 
-Nothing blocks the work. The precondition cleared when `record-current-architecture` was archived,
-and the second proposal review is complete with verdict **Refine**. Run `/wf-implement` to start at
-task group 1. Paused here as with the earlier stages.
+Implementation is running; no input is required. Group 1 (the four contract records) is committed,
+and group 2 is clearing the existing typecheck failures.
 
 Two decisions stand as proposed, and reversing either changes one task group: the remote server
 stays the default when neither `--server` nor `INFORMA_SERVER` is given, and `run` stays a single
@@ -61,6 +60,14 @@ does not cancel work already running on the server.
 - [review-proposal] The thread-execution test compares `threading.get_ident()` on the task and loop threads — over sleeps and timing tolerances, which would be flaky and measure the property only indirectly
 - [review-proposal] MQTT uses paho's `connect_timeout` and `wait_for_publish(timeout=...)` with its network loop managed in `finally`, and `MQTT_HOST` applies to `setup_mqtt` too — the pinned client exposes both bounds, and one configurable host must cover every publish path
 
+## Latest stage: implement (in progress)
+
+Group 1 is complete: `0013`–`0016` are written with status `Proposed` and indexed. They record the
+execution, CLI client/server, durable-state, and lifecycle-isolation contracts, each citing the
+standing records it amends. Group 2 is in progress.
+
+The second proposal review follows below as the previous completed stage.
+
 ## Proposal Review Complete: core-runtime-reliability (second pass)
 
 **Verdict:** Refine
@@ -95,4 +102,5 @@ tool, so `tasks.md` is the sole record.
 | 2026-12-20 | update | current-state recording split into record-current-architecture; amendment tasks added; 8 groups, 46 tasks | 7b172eb |
 | 2026-12-20 | update | contract records named by title and numbered at write time; 0009 also amended; 8 groups, 46 tasks | f915cfe |
 | 2026-12-22 | review-proposal | Refine — 12 findings closed in artifacts; 8 groups, 47 tasks | 7a15ff5 |
-| 2026-12-22 | review-proposal | Refine, second pass — 8 findings closed in artifacts; 8 groups, 47 tasks | (this commit) |
+| 2026-12-22 | review-proposal | Refine, second pass — 8 findings closed in artifacts; 8 groups, 47 tasks | d68bc5e |
+| 2026-12-22 | implement | group 1: four contract records written and indexed; 4/47 | (this commit) |

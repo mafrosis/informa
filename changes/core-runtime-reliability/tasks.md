@@ -2,10 +2,10 @@
 
 ## 1. Record the contracts built on the standing architecture
 
-- [ ] 1.1 Write `docs/decisions/0013-run-plugins-off-the-api-event-loop.md` (design decisions 1–4) with status `Proposed`, citing record `0003` and naming the sentences in it that this record changes, and add its row to `docs/decisions/README.md`
-- [ ] 1.2 Write `docs/decisions/0014-cli-client-server-contract.md` (decisions 5–9) with status `Proposed`, citing records `0004` and `0007`, and add its row to the index
-- [ ] 1.3 Write `docs/decisions/0015-server-owned-durable-plugin-state.md` (decisions 10–11) with status `Proposed`, citing records `0005`, `0006` and `0008`, and add its row to the index
-- [ ] 1.4 Write `docs/decisions/0016-isolate-plugin-load-and-lifecycle-failures.md` (decisions 12–13) with status `Proposed`, citing records `0004`, `0006` and `0009`, and add its row to the index
+- [x] 1.1 Write `docs/decisions/0013-run-plugins-off-the-api-event-loop.md` (design decisions 1–4) with status `Proposed`, citing record `0003` and naming the sentences in it that this record changes, and add its row to `docs/decisions/README.md`
+- [x] 1.2 Write `docs/decisions/0014-cli-client-server-contract.md` (decisions 5–9) with status `Proposed`, citing records `0004` and `0007`, and add its row to the index
+- [x] 1.3 Write `docs/decisions/0015-server-owned-durable-plugin-state.md` (decisions 10–11) with status `Proposed`, citing records `0005`, `0006` and `0008`, and add its row to the index
+- [x] 1.4 Write `docs/decisions/0016-isolate-plugin-load-and-lifecycle-failures.md` (decisions 12–13) with status `Proposed`, citing records `0004`, `0006` and `0009`, and add its row to the index
 
 ## 2. Make the typecheck gate green
 
