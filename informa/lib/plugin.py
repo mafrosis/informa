@@ -111,7 +111,6 @@ class InformaPlugin:
         ]
         return next(iter(clss), None)
 
-
     def wrap_cli(self, cli_command: click.core.Command):
         '''
         Wrap CLI functions with dispatcher
@@ -119,6 +118,7 @@ class InformaPlugin:
         Returns:
             The click command with its callback wrapped by the dispatcher
         '''
+
         def dispatch(**kwargs):
             if bool(os.getenv('LOCAL')):
                 cli_command.inner_callback(self, **kwargs)
@@ -146,7 +146,9 @@ class InformaPlugin:
                 if not resp.text:
                     raise click.ClickException('Empty response from the server') from e
             except TypeError as e:
-                raise click.ClickException(f'Plugin CLI commands must include InformaPlugin as their first parameter ({self.name}.{cli_command.name})') from e
+                raise click.ClickException(
+                    f'Plugin CLI commands must include InformaPlugin as their first parameter ({self.name}.{cli_command.name})'
+                ) from e
             except requests.exceptions.ConnectionError as e:
                 raise click.ClickException('It appears that Informa is currently down') from e
             except requests.RequestException as e:
@@ -155,7 +157,6 @@ class InformaPlugin:
         cli_command.callback = dispatch
         return cli_command
 
-
     def cli_handler(self, cli_command: click.core.Command):
         '''
         Handle HTTP requests by an Informa client CLI (calls originate in function `wrap_cli`)
@@ -163,6 +164,7 @@ class InformaPlugin:
         Returns:
             A function accepting CLI kwargs and returning a CliResponse
         '''
+
         def inner(kwargs: dict) -> CliResponse:
             # Handle pathlib objects serialized in the JSON request body
             for p in cli_command.params:
@@ -173,8 +175,8 @@ class InformaPlugin:
             with contextlib.redirect_stdout(io.StringIO()) as f:
                 cli_command.inner_callback(self, **kwargs)
             return CliResponse(output=f.getvalue())
-        return inner
 
+        return inner
 
     def load_config(self) -> DataClassJsonMixin | None:
         '''
@@ -255,7 +257,6 @@ class InformaPlugin:
         with open(f'{state_dir}/{self.name}.json', 'w', encoding='utf8') as f:
             f.write(orjson.dumps(state, default=default).decode())
 
-
     def setup_mqtt(self):
         'Publish an autodiscovery message for a HA sensor'
         mqtt_publish.single(
@@ -281,7 +282,6 @@ class InformaPlugin:
             hostname='trevor',
             retain=True,
         )
-
 
     def execute(self):
         '''
@@ -334,7 +334,6 @@ class InformaPlugin:
             raise_alarm(self.logger, 'State ValidationError, possible corruption', e)
         except Exception as e:  # noqa: BLE001
             raise_alarm(self.logger, f'Unhandled exception {e.__class__.__name__}', e)
-
 
     def last_run_impl(self):
         'When was the last run?'

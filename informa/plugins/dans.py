@@ -117,7 +117,9 @@ def get_last_alert(product: Product, history: list[History]) -> tuple[History, i
 def add_to_history(history: list[History], new_history: History):
     'Add query result to product history'
     # Remove history over 13 months old
-    history[:] = [history_item for history_item in history if history_item.ts <= now_aest() + datetime.timedelta(days=400)]
+    history[:] = [
+        history_item for history_item in history if history_item.ts <= now_aest() + datetime.timedelta(days=400)
+    ]
 
     history.append(new_history)
 

@@ -22,8 +22,10 @@ class PluginError(AppError):
     def __str__(self):
         return self.__doc__.format(self.plugin_name)
 
+
 class PluginAlreadyEnabled(PluginError):
     'Plugin {} already enabled'
+
 
 class PluginAlreadyDisabled(PluginError):
     'Plugin {} already disabled'

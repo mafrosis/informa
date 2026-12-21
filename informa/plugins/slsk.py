@@ -203,13 +203,11 @@ def fetch_user_file_listing(user: User) -> pl.DataFrame | None:
                 for file in directory['files']:
                     file['filename'] = str(dir_path / file['filename'])
 
-                entries.append(
-                    {
-                        'dir_path': str(dir_path.parent),
-                        'folder_name': dir_path.name,
-                        'files': json.dumps(directory['files']),
-                    }
-                )
+                entries.append({
+                    'dir_path': str(dir_path.parent),
+                    'folder_name': dir_path.name,
+                    'files': json.dumps(directory['files']),
+                })
                 total += len(directory['files'])
         return total
 
