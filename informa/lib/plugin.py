@@ -20,20 +20,30 @@ import orjson
 import requests
 import yaml
 from dataclasses_json import DataClassJsonMixin
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import JSONResponse
 from marshmallow.exceptions import ValidationError
 from paho.mqtt import client as mqtt
 from paho.mqtt import publish as mqtt_publish
 from paho.mqtt.enums import CallbackAPIVersion
 from pydantic import BaseModel
 
-from informa.exceptions import AppError, PluginRequiresConfigError, StateJsonDecodeError
+from informa.exceptions import (
+    AppError,
+    PluginAlreadyRunning,
+    PluginDisabled,
+    PluginRequiresConfigError,
+    StateJsonDecodeError,
+)
 from informa.lib import ConfigBase, PluginAdapter, StateBase
 from informa.lib.utils import now_aest, raise_alarm
 
 F = TypeVar('F', bound=Callable[..., Any])
 
 logger = PluginAdapter(logging.getLogger('informa'))
+
+# Smallest HTTP status considered a client error, for response mapping
+HTTP_CLIENT_ERROR_MIN = 400
 
 
 @dataclass
@@ -47,12 +57,22 @@ class CliResponse(BaseModel):
 
 
 @dataclass
+class ExecutionResult:
+    'The outcome of one InformaPlugin.execute call'
+
+    count: int | None = None
+    error: Exception | None = None
+
+
+@dataclass
 class InformaPlugin:
     module: ModuleType
     tasks: list[InformaTask] = field(default_factory=list)
     enabled: bool | None = None
     api: APIRouter | None = None
     informa_hostname: str | None = None
+    local: bool = False
+    request_timeout: int | None = None
     last_run: datetime.datetime | None = None
     last_count: int | None = None
     commands: dict[str, click.core.Command] | None = None
@@ -120,37 +140,53 @@ class InformaPlugin:
         '''
 
         def dispatch(**kwargs):
-            if bool(os.getenv('LOCAL')):
-                # inner_callback is attached dynamically by Informa.configure_cli, so it is not
-                # visible to mypy as a Command attribute.
-                cast('Any', cli_command).inner_callback(self, **kwargs)
+            # run's --timeout is transport-only; pop it so it never reaches a callback
+            request_timeout = kwargs.pop('timeout', None) or self.request_timeout
+
+            if self.local:
+                try:
+                    cli_command.inner_callback(self, **kwargs)
+                except click.ClickException:
+                    raise
+                except HTTPException as e:
+                    raise click.ClickException(str(e.detail) or str(e.status_code)) from e
+                except Exception as e:
+                    # Report the same message a remote error response would carry
+                    raise click.ClickException(str(e) or e.__class__.__name__) from e
                 return
 
             try:
                 # Handle pathlib objects before JSON serialization
                 for k, v in kwargs.items():
-                    if isinstance(v, pathlib.Path):
-                        kwargs[k] = str(v)
-                    else:
-                        kwargs[k] = v
+                    kwargs[k] = str(v) if isinstance(v, pathlib.Path) else v
 
                 # POST the CLI kwargs to Informa server
                 resp = requests.post(
                     f'{self.informa_hostname}/cli/{self.name}/{cli_command.name}',
                     json=kwargs,
-                    timeout=2,
-                    verify=os.environ.get('CA_CERT'),
+                    timeout=request_timeout,
+                    verify=os.environ.get('CA_CERT') or True,
                 )
-                resp.raise_for_status()
-                print(resp.json()['output'].strip())
 
-            except requests.exceptions.JSONDecodeError as e:
-                if not resp.text:
-                    raise click.ClickException('Empty response from the server') from e
-            except TypeError as e:
-                raise click.ClickException(
-                    f'Plugin CLI commands must include InformaPlugin as their first parameter ({self.name}.{cli_command.name})'
-                ) from e
+                try:
+                    body = resp.json()
+                except requests.exceptions.JSONDecodeError as e:
+                    detail = (
+                        'Empty response from the server'
+                        if not resp.text
+                        else f'Invalid response from the server ({resp.text[:200]})'
+                    )
+                    raise click.ClickException(detail) from e
+
+                output = body.get('output') or ''
+                if resp.status_code >= HTTP_CLIENT_ERROR_MIN:
+                    # Print output captured before the failure, then the server's message
+                    if output:
+                        print(output, end='')
+                    raise click.ClickException(body.get('detail') or f'{resp.status_code} {resp.reason}')
+
+                print(output.strip())
+
             except requests.exceptions.ConnectionError as e:
                 raise click.ClickException('It appears that Informa is currently down') from e
             except requests.RequestException as e:
@@ -164,10 +200,14 @@ class InformaPlugin:
         Handle HTTP requests by an Informa client CLI (calls originate in function `wrap_cli`)
 
         Returns:
-            A function accepting CLI kwargs and returning a CliResponse
+            A function accepting CLI kwargs and returning a CliResponse on success, or a
+            JSONResponse error body carrying output captured before the failure and a detail
         '''
 
-        def inner(kwargs: dict) -> CliResponse:
+        def error(status: int, output: str, detail: str) -> JSONResponse:
+            return JSONResponse(status_code=status, content={'output': output, 'detail': detail})
+
+        def inner(kwargs: dict):
             # Handle pathlib objects serialized in the JSON request body
             for p in cli_command.params:
                 if isinstance(p.type, click.types.Path):
@@ -175,9 +215,23 @@ class InformaPlugin:
 
             # Capture stdout from the CLI function and send in HTTP response
             with contextlib.redirect_stdout(io.StringIO()) as f:
-                # inner_callback is attached dynamically by Informa.configure_cli, so it is not
-                # visible to mypy as a Command attribute.
-                cast('Any', cli_command).inner_callback(self, **kwargs)
+                try:
+                    # inner_callback is attached dynamically by Informa.configure_cli, so it is
+                    # not visible to mypy as a Command attribute.
+                    cast('Any', cli_command).inner_callback(self, **kwargs)
+                except click.ClickException as e:
+                    return error(400, f.getvalue(), e.format_message())
+                except PluginAlreadyRunning as e:
+                    return error(409, f.getvalue(), str(e))
+                except PluginDisabled as e:
+                    return error(409, f.getvalue(), str(e))
+                except (AppError, ValidationError) as e:
+                    return error(422, f.getvalue(), str(e))
+                except HTTPException as e:
+                    return error(e.status_code, f.getvalue(), str(e.detail))
+                except Exception as e:
+                    logger.exception('Unhandled error in CLI command %s.%s', self.name, cli_command.name)
+                    return error(500, f.getvalue(), str(e))
             return CliResponse(output=f.getvalue())
 
         return inner
@@ -286,13 +340,21 @@ class InformaPlugin:
             retain=True,
         )
 
-    def execute(self):
+    def execute(self, alarm: bool = True) -> ExecutionResult:
         '''
         Load plugin state, run plugin main function via callback, persist state to disk.
 
         Dynamically inspects the parameter `main_func` to determine if it has a parameter derived from
         `ConfigBase`, and if so, loads a plugin's config into an instance of this `ConfigBase` class.
+
+        Args:
+            alarm: Whether to email an alarm on failure; interactive runs set this False
+
+        Returns:
+            An ExecutionResult carrying the item count or the failure
         '''
+        result = ExecutionResult()
+
         try:
             state = self.load_state()
 
@@ -317,20 +379,29 @@ class InformaPlugin:
             state.last_count = ret
 
             if self.logger.getEffectiveLevel() != logging.DEBUG:
-                # Publish state to MQTT when running async
+                # Publish state to MQTT
                 publish_plugin_run_to_mqtt(self.name, state)
                 self.logger.debug('Published to informa/%s via MQTT', self.name)
 
             # Persist plugin metadata
             self.write_state(state)
             self.logger.debug('Plugin returned %s. State persisted.', ret)
+            result.count = ret
 
         except AppError as e:
-            raise_alarm(self.logger, str(e), e)
+            if alarm:
+                raise_alarm(self.logger, str(e), e)
+            result.error = e
         except ValidationError as e:
-            raise_alarm(self.logger, 'State ValidationError, possible corruption', e)
+            if alarm:
+                raise_alarm(self.logger, 'State ValidationError, possible corruption', e)
+            result.error = e
         except Exception as e:  # noqa: BLE001
-            raise_alarm(self.logger, f'Unhandled exception {e.__class__.__name__}', e)
+            if alarm:
+                raise_alarm(self.logger, f'Unhandled exception {e.__class__.__name__}', e)
+            result.error = e
+
+        return result
 
     def last_run_impl(self):
         'When was the last run?'
@@ -339,8 +410,19 @@ class InformaPlugin:
         print(f'Last run: {last_run} (returned {state.last_count})')
 
     def run_now_impl(self):
-        'Run the plugin now in the foreground'
-        self.execute()
+        '''
+        Run the plugin now in the foreground
+
+        Raises:
+            PluginDisabled: If the plugin is explicitly disabled
+        '''
+        if self.enabled is False:
+            raise PluginDisabled(self.name)
+
+        result = self.execute(alarm=False)
+        if result.error is not None:
+            raise result.error
+        print(f'Ran {self.name}: {result.count} items')
 
     @cached_property
     def command_last_run(self):
@@ -358,7 +440,8 @@ class InformaPlugin:
         'Create a Click command for run that is bound to this plugin instance'
 
         @click.command('run')
-        def run_cmd():
+        @click.option('--timeout', type=int, default=600, help='Request timeout in seconds')
+        def run_cmd(timeout):  # noqa: ARG001
             self.run_now_impl()
 
         run_cmd.callback.__doc__ = self.run_now_impl.__doc__

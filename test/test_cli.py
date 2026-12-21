@@ -2,6 +2,7 @@ import os
 from unittest.mock import Mock, patch
 
 import pytest
+import requests
 
 from informa.cli import cli
 
@@ -287,3 +288,175 @@ class TestPluginCliSignature:
                     offenders.append(f'{plugin.name}.{name}')
 
         assert offenders == [], f'Commands without InformaPlugin as first parameter: {offenders}'
+
+
+def admin_list_response():
+    return {
+        'name': 'informa.plugins.tob',
+        'last_run': None,
+        'last_count': None,
+        'enabled': True,
+        'tasks': [],
+    }
+
+
+class TestClientContract:
+    '''The CLI client/server contract: timeouts, error output, server selection, local mode
+
+    Fails without the InformaPlugin.wrap_cli contract: timeouts are hardcoded at 1-2s, LOCAL
+    decides in-process execution, and errors print a bare HTTP status.
+    '''
+
+    @patch('informa.cli.requests.post')
+    def test_root_timeout_default_15_and_not_in_kwargs(self, mock_post, runner):
+        mock_post.return_value = Mock(status_code=200)
+        mock_post.return_value.json.return_value = {'output': 'ok'}
+
+        result = runner.invoke(cli, ['plugin', 'external-ip', 'current'])
+
+        assert result.exit_code == 0
+        kwargs = mock_post.call_args.kwargs
+        assert kwargs['timeout'] == 15
+        assert 'timeout' not in kwargs['json']
+
+    @patch('informa.cli.requests.post')
+    def test_run_timeout_600_and_not_in_kwargs(self, mock_post, runner):
+        mock_post.return_value = Mock(status_code=200)
+        mock_post.return_value.json.return_value = {'output': ''}
+
+        result = runner.invoke(cli, ['plugin', 'tob', 'run'])
+
+        assert result.exit_code == 0
+        kwargs = mock_post.call_args.kwargs
+        assert kwargs['timeout'] == 600
+        assert 'timeout' not in kwargs['json']
+
+    @patch('informa.cli.requests.post')
+    def test_error_response_prints_output_then_detail_and_exits_1(self, mock_post, runner):
+        mock_post.return_value = Mock(status_code=422)
+        mock_post.return_value.json.return_value = {'output': 'partial\n', 'detail': 'boom'}
+
+        result = runner.invoke(cli, ['plugin', 'external-ip', 'current'])
+
+        assert result.exit_code == 1
+        assert 'partial' in result.output
+        assert 'Error: boom' in result.output
+
+    @patch('informa.cli.requests.post')
+    def test_non_json_2xx_is_an_error(self, mock_post, runner):
+        mock_post.return_value = Mock(status_code=200)
+        mock_post.return_value.json.side_effect = requests.exceptions.JSONDecodeError('bad', 'x', 0)
+        mock_post.return_value.text = 'garbage'
+
+        result = runner.invoke(cli, ['plugin', 'external-ip', 'current'])
+
+        assert result.exit_code == 1
+        assert 'Invalid response from the server' in result.output
+
+    @patch('informa.cli.requests.get')
+    def test_informa_server_env_used_without_flag(self, mock_get, runner):
+        mock_get.return_value = Mock(status_code=200)
+        mock_get.return_value.json.return_value = [admin_list_response()]
+
+        result = runner.invoke(cli, ['admin', 'list'], env={'INFORMA_SERVER': 'http://envhost:1'})
+
+        assert result.exit_code == 0
+        assert mock_get.call_args.args[0].startswith('http://envhost:1')
+
+    @patch('informa.cli.requests.get')
+    def test_server_flag_wins_over_env(self, mock_get, runner):
+        mock_get.return_value = Mock(status_code=200)
+        mock_get.return_value.json.return_value = [admin_list_response()]
+
+        result = runner.invoke(
+            cli, ['--server', 'http://flaghost:2', 'admin', 'list'], env={'INFORMA_SERVER': 'http://envhost:1'}
+        )
+
+        assert result.exit_code == 0
+        assert mock_get.call_args.args[0].startswith('http://flaghost:2')
+
+    @patch('informa.cli.requests.post')
+    def test_local_runs_in_process(self, mock_post, runner, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+
+        result = runner.invoke(cli, ['--local', 'plugin', 'external-ip', 'current'])
+
+        assert result.exit_code == 0
+        assert 'never set' in result.output
+        mock_post.assert_not_called()
+
+    @patch('informa.cli.requests.post')
+    def test_local_disabled_run_refused(self, mock_post, runner):
+        from informa import app
+
+        plugin = app.plugins['informa.plugins.external_ip']
+        plugin.enabled = False
+        try:
+            result = runner.invoke(cli, ['--local', 'plugin', 'external-ip', 'run'])
+        finally:
+            plugin.enabled = None
+
+        assert result.exit_code == 1
+        assert 'admin enable' in result.output
+        mock_post.assert_not_called()
+
+    def test_local_error_message_matches_remote(self, runner):
+        result = runner.invoke(cli, ['--local', 'plugin', 'mp3', 'art', 'zzz'])
+
+        assert result.exit_code == 1
+        assert 'Error: Path not found' in result.output
+
+    @patch('informa.cli.requests.get')
+    def test_local_env_var_is_ignored(self, mock_get, runner):
+        mock_get.return_value = Mock(status_code=200)
+        mock_get.return_value.json.return_value = [admin_list_response()]
+
+        result = runner.invoke(cli, ['admin', 'list'], env={'LOCAL': '1'})
+
+        assert result.exit_code == 0
+        mock_get.assert_called_once()
+
+    @patch('informa.cli.requests.post')
+    def test_empty_ca_cert_keeps_tls_verification(self, mock_post, runner):
+        mock_post.return_value = Mock(status_code=200)
+        mock_post.return_value.json.return_value = {'output': 'ok'}
+
+        result = runner.invoke(cli, ['plugin', 'external-ip', 'current'], env={'CA_CERT': ''})
+
+        assert result.exit_code == 0
+        assert mock_post.call_args.kwargs['verify'] is True
+
+    @patch('informa.cli.requests.post')
+    def test_admin_non_json_error_reports_status_line(self, mock_post, runner):
+        mock_post.return_value = Mock(status_code=502, reason='Bad Gateway')
+        mock_post.return_value.raise_for_status.side_effect = requests.exceptions.HTTPError('502')
+        mock_post.return_value.json.side_effect = ValueError('not json')
+
+        result = runner.invoke(cli, ['admin', 'enable', 'tob'])
+
+        assert result.exit_code == 1
+        assert '502 Bad Gateway' in result.output
+
+    @patch('informa.cli.requests.get')
+    def test_admin_list_uses_root_timeout(self, mock_get, runner):
+        mock_get.return_value = Mock(status_code=200)
+        mock_get.return_value.json.return_value = [admin_list_response()]
+
+        result = runner.invoke(cli, ['--timeout', '7', 'admin', 'list'])
+
+        assert result.exit_code == 0
+        assert mock_get.call_args.kwargs['timeout'] == 7
+
+    @patch('informa.cli.requests.get')
+    def test_admin_list_renders_load_error(self, mock_get, runner):
+        mock_get.return_value = Mock(status_code=200)
+        mock_get.return_value.json.return_value = [
+            {'name': 'informa.plugins.broken', 'error': 'ImportError: nope', 'error_kind': 'load'},
+            admin_list_response(),
+        ]
+
+        result = runner.invoke(cli, ['admin', 'list'])
+
+        assert result.exit_code == 0
+        assert 'Load error' in result.output
+        assert 'ImportError: nope' in result.output

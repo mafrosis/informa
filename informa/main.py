@@ -252,21 +252,32 @@ class Informa:
             self.fastapi.include_router(plugin.api)
             logger.info('Added FastAPI router %s from %s', plugin.api.prefix, plugin_name)
 
-        if plugin.cli:
-            # Create a router to serve the function behind each CLI command as an API endpoint
-            plugin_cli_router = APIRouter(prefix=f'/cli/{plugin_name}')
-            logger.debug('Added FastAPI router %s', plugin_cli_router.prefix)
-            # Add an API route for every CLI command
-            for name, cmd in plugin.cli.commands.items():
-                plugin_cli_router.add_api_route(f'/{name}', plugin.cli_handler(cmd), methods=['POST'])
-            self.fastapi.include_router(plugin_cli_router)
-
         if persist:
             # Persist plugin enabled state to disk for next restart
             config = load_app_config()
             if plugin_name in config.disabled_plugins:
                 config.disabled_plugins.remove(plugin_name)
                 save_app_config(config)
+
+    def register_cli_routes(self):
+        '''
+        Register `/cli/<plugin>/<command>` routes for every loaded plugin, enabled or not.
+
+        Keeping this separate from enablement lets state-inspection commands work on a disabled
+        plugin, and means enable/disable never duplicate or remove CLI routes.
+        '''
+        for plugin_name, plugin in self.plugins.items():
+            if plugin.cli is None:
+                logger.debug('No CLI defined on plugin %s', plugin_name)
+                continue
+
+            plugin_cli_router = APIRouter(prefix=f'/cli/{plugin_name}')
+            for name, cmd in plugin.cli.commands.items():
+                plugin_cli_router.add_api_route(
+                    f'/{name}', plugin.cli_handler(cmd), methods=['POST'], response_model=None
+                )
+            self.fastapi.include_router(plugin_cli_router)
+            logger.info('Added CLI routes for %s', plugin_name)
 
     def disable_plugin(self, plugin_name: str, persist: bool = False):
         '''
@@ -351,6 +362,9 @@ async def start(host: str, port: int, only_run_plugins: list[str] | None = None)
 
         # Activate plugin
         app.enable_plugin(plugin_name)
+
+    # Register CLI routes for every loaded plugin, enabled or not
+    app.register_cli_routes()
 
     # Include admin routes
     from informa.admin import router as admin_api  # noqa: PLC0415

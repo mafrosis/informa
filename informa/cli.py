@@ -20,17 +20,40 @@ logger.setLevel(logging.INFO)
 if os.environ.get('DEBUG'):
     logger.setLevel(logging.DEBUG)
 
+DEFAULT_SERVER = 'https://informa.mafro.net/'
+
 
 @click.group()
 @click.option('--debug', is_flag=True, default=False)
-@click.option('--server', help='Connect to an Informa at hostname', default='https://informa.mafro.net/', type=str)
+@click.option('--server', help='Connect to an Informa at hostname', default=None, type=str)
+@click.option('--timeout', help='Request timeout in seconds', default=15, type=int)
+@click.option(
+    '--local', is_flag=True, default=False, help='Run plugin and admin commands in this process, not against a server'
+)
 @click.pass_context
-def cli(ctx, debug: bool, server: str):
+def cli(ctx, debug: bool, server: str | None, timeout: int, local: bool):
     # Set DEBUG logging based on ENV or --debug CLI flag
     if debug or os.environ.get('DEBUG'):
         logger.setLevel(logging.DEBUG)
 
-    ctx.obj = CliOpts(server)
+    # Server resolution: --server, then INFORMA_SERVER, then the remote default
+    server = server or os.environ.get('INFORMA_SERVER') or DEFAULT_SERVER
+
+    ctx.obj = CliOpts(server, local=local, timeout=timeout)
+
+
+def _admin_detail(resp: requests.Response) -> str:
+    '''
+    Extract an error message from an admin API response body
+
+    Returns:
+        The response's detail field, or a status line when the body is not JSON
+    '''
+    try:
+        body = resp.json()
+    except ValueError:
+        return f'{resp.status_code} {resp.reason}'
+    return body.get('detail') or f'{resp.status_code} {resp.reason}'
 
 
 @cli.group('plugin')
@@ -39,8 +62,10 @@ def plugin_(opts: CliOpts):
     'Invoke a plugin\'s CLI'
 
     for plugin in app.plugins.values():
-        # Ensure the --server param is available within each InformaPlugin
+        # Ensure the --server, --local and --timeout params are available within each InformaPlugin
         plugin.informa_hostname = opts.server
+        plugin.local = opts.local
+        plugin.request_timeout = opts.timeout
 
         # Set every plugin's CLI to accept their InformaPlugin object via context
         plugin.module.cli.context_settings = {'obj': plugin}
@@ -102,7 +127,7 @@ def enable(opts: CliOpts, plugin_name: str, persist: bool):
     '''
     plugin_name = verify_plugin_or_raise(plugin_name)
 
-    if os.getenv('LOCAL'):
+    if opts.local:
         try:
             plugin_enable(plugin_name, persist)
             print(f'Plugin {plugin_name} enabled')
@@ -110,10 +135,10 @@ def enable(opts: CliOpts, plugin_name: str, persist: bool):
             raise click.ClickException(e.detail) from e
         return
 
-    resp: requests.Response
-
     try:
-        resp = requests.post(f'{opts.server}/admin/plugins/{plugin_name}', timeout=1, params={'persist': persist})
+        resp = requests.post(
+            f'{opts.server}/admin/plugins/{plugin_name}', timeout=opts.timeout, params={'persist': persist}
+        )
         resp.raise_for_status()
 
         print(f'Plugin {plugin_name} enabled')
@@ -121,9 +146,7 @@ def enable(opts: CliOpts, plugin_name: str, persist: bool):
     except requests.exceptions.ConnectionError as e:
         raise click.ClickException('It appears that Informa is currently down') from e
     except requests.RequestException as e:
-        if 'detail' in resp.json():
-            raise click.ClickException(resp.json()['detail']) from e
-        raise click.ClickException('Failed to enable plugin') from e
+        raise click.ClickException(_admin_detail(resp)) from e
 
 
 @admin_.command
@@ -139,7 +162,7 @@ def disable(opts: CliOpts, plugin_name: str, persist: bool):
     '''
     plugin_name = verify_plugin_or_raise(plugin_name)
 
-    if os.getenv('LOCAL'):
+    if opts.local:
         try:
             plugin_disable(plugin_name, persist)
             print(f'Plugin {plugin_name} disabled')
@@ -147,10 +170,10 @@ def disable(opts: CliOpts, plugin_name: str, persist: bool):
             raise click.ClickException(e.detail) from e
         return
 
-    resp: requests.Response
-
     try:
-        resp = requests.delete(f'{opts.server}/admin/plugins/{plugin_name}', timeout=1, params={'persist': persist})
+        resp = requests.delete(
+            f'{opts.server}/admin/plugins/{plugin_name}', timeout=opts.timeout, params={'persist': persist}
+        )
         resp.raise_for_status()
 
         print(f'Plugin {plugin_name} disabled')
@@ -158,9 +181,7 @@ def disable(opts: CliOpts, plugin_name: str, persist: bool):
     except requests.exceptions.ConnectionError as e:
         raise click.ClickException('It appears that Informa is currently down') from e
     except requests.RequestException as e:
-        if 'detail' in resp.json():
-            raise click.ClickException(resp.json()['detail']) from e
-        raise click.ClickException('Failed to disable plugin') from e
+        raise click.ClickException(_admin_detail(resp)) from e
 
 
 @admin_.command('list')
@@ -173,28 +194,31 @@ def list_plugins(opts: CliOpts):
         ClickException: If the plugins cannot be fetched from the API
     '''
 
-    if os.getenv('LOCAL'):
+    if opts.local:
         plugins = plugin_list()
     else:
         try:
-            resp = requests.get(f'{opts.server}/admin/plugins', timeout=1)
+            resp = requests.get(f'{opts.server}/admin/plugins', timeout=opts.timeout)
             resp.raise_for_status()
             plugins = resp.json()
 
         except requests.exceptions.ConnectionError as e:
             raise click.ClickException('It appears that Informa is currently down') from e
         except requests.RequestException as e:
-            raise click.ClickException('Failed to fetch plugins') from e
+            raise click.ClickException(_admin_detail(resp)) from e
 
-    table_data = [
-        (
-            plugin['name'],
-            arrow.get(plugin['last_run']).humanize() if plugin['last_run'] else 'Never',
-            plugin['last_count'] if plugin['last_count'] is not None else 'n/a',
-            'Enabled' if plugin['enabled'] else 'Disabled',
-            '\n'.join(plugin['tasks']),
-        )
-        for plugin in plugins
-    ]
+    table_data = []
+    for plugin in plugins:
+        if plugin.get('error'):
+            status = 'Load error' if plugin.get('error_kind') == 'load' else 'Invalid state'
+            table_data.append((plugin['name'], 'n/a', 'n/a', status, plugin['error']))
+        else:
+            table_data.append((
+                plugin['name'],
+                arrow.get(plugin['last_run']).humanize() if plugin['last_run'] else 'Never',
+                plugin['last_count'] if plugin['last_count'] is not None else 'n/a',
+                'Enabled' if plugin['enabled'] else 'Disabled',
+                '\n'.join(plugin.get('tasks') or []),
+            ))
 
     pretty.table(table_data, columns=['name', 'last_run', 'last_count', 'status', 'tasks'])

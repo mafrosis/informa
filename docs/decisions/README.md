@@ -38,7 +38,7 @@ correcting a record that used the wrong one.
 | Enabled | The runtime lifecycle state in which enablement registers the plugin's tasks and HTTP surfaces | Module import, authentication, or a guarantee that every route is unique |
 | Disabled | The lifecycle state that prevents startup enablement or removes tasks and selected API routes at runtime | Module unloading, removal of every CLI route, or an access-control boundary |
 | Server | The process running uvicorn and Rocketry together, with one FastAPI application | The CLI client process or the external Caddy reverse proxy |
-| CLI dispatch | A wrapped Click callback invoked over HTTP, or directly in process when `LOCAL` is nonempty | Scheduled Rocketry execution, stderr forwarding, or preservation of callback return values |
+| CLI dispatch | A wrapped Click callback invoked over HTTP, or directly in process when `--local` is set | Scheduled Rocketry execution, stderr forwarding, or preservation of callback return values |
 
 ## Index
 
@@ -51,10 +51,10 @@ moment.
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
 | [0002](0002-adopt-gaw-change-workflow.md) | Adopt GAW as the change workflow | Accepted |
 | [0003](0003-async-plugin-model-on-rocketry.md) | Async plugin model on Rocketry | Accepted (amended) |
-| [0004](0004-fastapi-as-plugin-surface.md) | FastAPI as a plugin surface | Accepted |
+| [0004](0004-fastapi-as-plugin-surface.md) | FastAPI as a plugin surface | Accepted (amended) |
 | [0005](0005-plugin-state-as-dataclasses-and-json.md) | Plugin state as dataclasses and JSON | Accepted (amended) |
 | [0006](0006-plugin-discovery-and-lifecycle.md) | Plugin discovery and lifecycle | Accepted |
-| [0007](0007-cli-as-http-client-of-the-server.md) | CLI as an HTTP client of the server | Accepted |
+| [0007](0007-cli-as-http-client-of-the-server.md) | CLI as an HTTP client of the server | Accepted (amended) |
 | [0008](0008-alarms-and-telemetry.md) | Alarms and telemetry | Accepted |
 | [0009](0009-plugin-authoring-contract.md) | Plugin authoring contract | Accepted (amended) |
 | [0010](0010-configuration-and-secrets.md) | Configuration and secrets | Accepted |

@@ -4,7 +4,15 @@ Date: 2026-12-22
 
 ## Status
 
-Accepted
+Accepted (amended)
+
+Amended by [0014](0014-cli-client-server-contract.md): the one- and two-second timeouts are
+replaced by a root `--timeout` (default 15) and `run`'s own `--timeout` (default 600), both
+transport-only; the `LOCAL` environment switch is replaced by an explicit `--local` flag with
+`INFORMA_SERVER` selecting a server; failures return an `output`/`detail` envelope with mapped
+status codes that the client prints; `run` reports its outcome instead of an empty 200; and admin
+commands report a non-JSON error body as a status line. The server default and transport shape
+stand.
 
 ## Context
 

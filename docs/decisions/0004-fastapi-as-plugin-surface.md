@@ -4,7 +4,12 @@ Date: 2026-12-22
 
 ## Status
 
-Accepted
+Accepted (amended)
+
+Amended by [0014](0014-cli-client-server-contract.md): the generated `/cli/...` routes are
+registered once at server start for every loaded plugin, enabled or not, so a disabled plugin keeps
+its CLI routes and only `run` is refused. The sentence above that a startup-disabled plugin
+receives neither API nor CLI routes now holds only for the plugin's API router.
 
 ## Context
 

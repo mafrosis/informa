@@ -1,6 +1,7 @@
 import asyncio
 import datetime
 import inspect
+import json
 import threading
 from unittest.mock import Mock, patch
 
@@ -179,6 +180,121 @@ class TestThreadExecution:
 
         assert done.is_set(), 'task never completed'
         assert ids['task'] != ids['loop'], 'scheduled task ran on the event-loop thread'
+
+
+def make_cli_module(name='informa.plugins.test_cli_plugin'):
+    'A real module with a Click group, since Mock modules cannot be inspected for a cli group'
+    from types import ModuleType
+
+    import click
+    from informa.lib.plugin import InformaPlugin
+
+    mod = ModuleType(name)
+
+    @click.group(name='test-cli-plugin')
+    def cli():
+        'Test plugin CLI'
+
+    @cli.command
+    def show(plugin: InformaPlugin):
+        'Show something'
+        print('showing')
+
+    mod.cli = cli
+    return mod
+
+
+class TestRegisterCliRoutes:
+    '''CLI routes belong to loaded plugins, not enabled ones
+
+    Fails without the Informa.register_cli_routes seam: a disabled plugin has no CLI routes and
+    run is simply a 404.
+    '''
+
+    @patch('informa.lib.plugin.InformaPlugin.__post_init__', return_value=None)
+    def test_routes_exist_for_disabled_plugin(self, mock_post_init, informa_app):
+        import click
+
+        from informa.lib.plugin import InformaPlugin
+
+        mod = make_cli_module()
+        plugin = InformaPlugin(mod)
+        plugin.enabled = False
+        informa_app.plugins[mod.__name__] = plugin
+
+        informa_app.configure_cli(click.Group('informa'))
+        informa_app.register_cli_routes()
+
+        cli_routes = [r.path for r in informa_app.fastapi.routes if '/cli/' in r.path]
+        assert sorted(cli_routes) == sorted(
+            [
+                f'/cli/{mod.__name__}/show',
+                f'/cli/{mod.__name__}/run',
+                f'/cli/{mod.__name__}/last-run',
+            ]
+        )
+
+    @patch('informa.lib.plugin.InformaPlugin.__post_init__', return_value=None)
+    def test_run_refused_on_disabled_plugin_with_message(self, mock_post_init, informa_app):
+        import click
+
+        from informa.lib.plugin import InformaPlugin
+
+        mod = make_cli_module()
+        plugin = InformaPlugin(mod)
+        plugin.enabled = False
+        informa_app.plugins[mod.__name__] = plugin
+
+        informa_app.configure_cli(click.Group('informa'))
+        informa_app.register_cli_routes()
+
+        run_route = next(r for r in informa_app.fastapi.routes if r.path == f'/cli/{mod.__name__}/run')
+        resp = run_route.endpoint({})
+
+        assert resp.status_code == 409
+        assert 'admin enable' in json.loads(resp.body)['detail']
+
+    @patch('informa.lib.plugin.InformaPlugin.__post_init__', return_value=None)
+    def test_other_commands_execute_on_disabled_plugin(self, mock_post_init, informa_app):
+        import click
+
+        from informa.lib.plugin import InformaPlugin
+
+        mod = make_cli_module()
+        plugin = InformaPlugin(mod)
+        plugin.enabled = False
+        informa_app.plugins[mod.__name__] = plugin
+
+        informa_app.configure_cli(click.Group('informa'))
+        informa_app.register_cli_routes()
+
+        show_route = next(r for r in informa_app.fastapi.routes if r.path == f'/cli/{mod.__name__}/show')
+        resp = show_route.endpoint({})
+
+        assert resp.output == 'showing\n'
+
+    @patch('informa.lib.plugin.InformaPlugin.__post_init__', return_value=None)
+    def test_enable_disable_does_not_change_cli_routes(self, mock_post_init, informa_app):
+        import click
+
+        from informa.lib.plugin import InformaPlugin
+
+        mod = make_cli_module()
+        plugin = InformaPlugin(mod)
+        plugin.enabled = False
+        informa_app.plugins[mod.__name__] = plugin
+
+        informa_app.configure_cli(click.Group('informa'))
+        informa_app.register_cli_routes()
+
+        def cli_route_count():
+            return len([r for r in informa_app.fastapi.routes if '/cli/' in r.path])
+
+        before = cli_route_count()
+        informa_app.enable_plugin(mod.__name__)
+        assert cli_route_count() == before
+        informa_app.disable_plugin(mod.__name__)
+        assert cli_route_count() == before
 
 
 class TestEnablePlugin:

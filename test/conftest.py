@@ -1,5 +1,3 @@
-import os
-
 import pytest
 from click.testing import CliRunner
 
@@ -15,4 +13,4 @@ def http_response():
 
 @pytest.fixture
 def runner():
-    return CliRunner(env={**os.environ, 'LOCAL': ''})
+    return CliRunner()

@@ -11,6 +11,8 @@ from dataclasses_json import DataClassJsonMixin
 class CliOpts:
     server: str
     plugin: str | None = None
+    local: bool = False
+    timeout: int = 15
 
 
 class ConfigBase(DataClassJsonMixin, abc.ABC):

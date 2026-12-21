@@ -8,10 +8,18 @@ from decimal import Decimal
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import click
 import pytest
+from fastapi import HTTPException
+from marshmallow.exceptions import ValidationError
 from zoneinfo import ZoneInfo
 
-from informa.exceptions import AppError, PluginRequiresConfigError
+from informa.exceptions import (
+    AppError,
+    PluginAlreadyRunning,
+    PluginDisabled,
+    PluginRequiresConfigError,
+)
 from informa.lib import ConfigBase, PluginAdapter, StateBase
 from informa.lib.plugin import InformaPlugin
 
@@ -360,3 +368,169 @@ class TestCachedProperties:
         from informa.lib import PluginAdapter
 
         assert isinstance(test_plugin.logger, PluginAdapter)
+
+
+def make_command(name, callback):
+    'Build a Click command with a dynamic inner_callback, as Informa.configure_cli does'
+    cmd = click.Command(name, params=[], callback=callback)
+    cmd.inner_callback = callback
+    return cmd
+
+
+class TestCliHandler:
+    '''InformaPlugin.cli_handler maps command failures to HTTP status codes with output preserved
+
+    Fails without the CLI contract: every failure surfaces as a bare 500 and earlier output is
+    lost.
+    '''
+
+    @pytest.fixture
+    def handler(self, test_plugin):
+        def _run(fn):
+            cmd = make_command('x', fn)
+            return test_plugin.cli_handler(cmd)({})
+
+        return _run
+
+    def test_success_returns_output(self, handler):
+        def fn(plugin):
+            print('ok')
+
+        result = handler(fn)
+        assert result.output == 'ok\n'
+
+    def test_click_exception_maps_400_with_output(self, handler):
+        def fn(plugin):
+            print('partial')
+            raise click.ClickException('bad usage')
+
+        result = handler(fn)
+        assert result.status_code == 400
+        body = json.loads(result.body)
+        assert body['output'] == 'partial\n'
+        assert body['detail'] == 'bad usage'
+
+    def test_app_error_maps_422(self, handler):
+        def fn(plugin):
+            raise AppError('plugin blew up')
+
+        result = handler(fn)
+        assert result.status_code == 422
+        assert json.loads(result.body)['detail'] == 'plugin blew up (__doc__)' or 'plugin blew up' in json.loads(result.body)['detail']
+
+    def test_validation_error_maps_422(self, handler):
+        def fn(plugin):
+            raise ValidationError('bad state')
+
+        result = handler(fn)
+        assert result.status_code == 422
+        assert json.loads(result.body)['detail'] == 'bad state'
+
+    def test_plugin_already_running_maps_409(self, handler):
+        def fn(plugin):
+            raise PluginAlreadyRunning('informa.plugins.test_plugin')
+
+        result = handler(fn)
+        assert result.status_code == 409
+        assert 'already running' in json.loads(result.body)['detail']
+
+    def test_plugin_disabled_maps_409(self, handler):
+        def fn(plugin):
+            raise PluginDisabled('informa.plugins.test_plugin')
+
+        result = handler(fn)
+        assert result.status_code == 409
+        assert 'admin enable' in json.loads(result.body)['detail']
+
+    def test_http_exception_maps_its_status(self, handler):
+        def fn(plugin):
+            raise HTTPException(status_code=404, detail='Path not found')
+
+        result = handler(fn)
+        assert result.status_code == 404
+        assert json.loads(result.body)['detail'] == 'Path not found'
+
+    def test_unexpected_exception_maps_500(self, handler):
+        def fn(plugin):
+            print('before boom')
+            raise RuntimeError('kaboom')
+
+        result = handler(fn)
+        assert result.status_code == 500
+        body = json.loads(result.body)
+        assert body['output'] == 'before boom\n'
+        assert body['detail'] == 'kaboom'
+
+
+class TestExecutionResult:
+    '''InformaPlugin.execute reports an outcome instead of only alarming'''
+
+    def test_execute_returns_count_on_success(self, test_plugin, temp_state_dir):
+        def main_func(state: StateBase) -> int:
+            return 5
+
+        with patch.object(test_plugin, 'main_func', main_func):
+            with patch.object(test_plugin, 'config_cls', None):
+                result = test_plugin.execute()
+
+        assert result.error is None
+        assert result.count == 5
+
+    def test_execute_returns_error_on_failure(self, test_plugin, temp_state_dir):
+        def main_func(state: StateBase) -> int:
+            raise AppError('nope')
+
+        with patch.object(test_plugin, 'main_func', main_func):
+            with patch.object(test_plugin, 'config_cls', None):
+                with patch('informa.lib.plugin.raise_alarm'):
+                    result = test_plugin.execute()
+
+        assert result.count is None
+        assert isinstance(result.error, AppError)
+
+    def test_alarm_false_suppresses_alarm(self, test_plugin, temp_state_dir):
+        def main_func(state: StateBase) -> int:
+            raise AppError('nope')
+
+        with patch.object(test_plugin, 'main_func', main_func):
+            with patch.object(test_plugin, 'config_cls', None):
+                with patch('informa.lib.plugin.raise_alarm') as mock_alarm:
+                    result = test_plugin.execute(alarm=False)
+
+        mock_alarm.assert_not_called()
+        assert isinstance(result.error, AppError)
+
+
+class TestRunNowImpl:
+    '''run_now_impl reports the outcome and refuses a disabled plugin
+
+    Fails without the CLI contract: run swallows the failure silently and runs a disabled plugin.
+    '''
+
+    def test_reports_success(self, test_plugin, temp_state_dir, capsys):
+        def main_func(state: StateBase) -> int:
+            return 7
+
+        with patch.object(test_plugin, 'main_func', main_func):
+            with patch.object(test_plugin, 'config_cls', None):
+                test_plugin.run_now_impl()
+
+        assert f'Ran {test_plugin.name}: 7 items' in capsys.readouterr().out
+
+    def test_raises_failure_without_alarm(self, test_plugin, temp_state_dir):
+        def main_func(state: StateBase) -> int:
+            raise RuntimeError('kaboom')
+
+        with patch.object(test_plugin, 'main_func', main_func):
+            with patch.object(test_plugin, 'config_cls', None):
+                with patch('informa.lib.plugin.raise_alarm') as mock_alarm:
+                    with pytest.raises(RuntimeError, match='kaboom'):
+                        test_plugin.run_now_impl()
+
+        mock_alarm.assert_not_called()
+
+    def test_refuses_disabled_plugin(self, test_plugin, temp_state_dir):
+        test_plugin.enabled = False
+
+        with pytest.raises(PluginDisabled, match='admin enable'):
+            test_plugin.run_now_impl()

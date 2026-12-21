@@ -31,6 +31,28 @@ class PluginAlreadyDisabled(PluginError):
     'Plugin {} already disabled'
 
 
+class PluginDisabled(AppError):
+    'Plugin is disabled'
+
+    def __init__(self, plugin_name: str):
+        self.plugin_name = plugin_name
+        super().__init__(f'{plugin_name} is disabled; enable it with: informa admin enable {plugin_name}')
+
+    def __str__(self):
+        return self.message
+
+
+class PluginAlreadyRunning(AppError):
+    'Plugin is already running'
+
+    def __init__(self, plugin_name: str):
+        self.plugin_name = plugin_name
+        super().__init__(f'{plugin_name} is already running')
+
+    def __str__(self):
+        return self.message
+
+
 class MailgunKeyMissing(AppError):
     'Environment var MAILGUN_KEY is missing. Are you running in DEBUG?'
 

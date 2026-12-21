@@ -5,15 +5,17 @@
 
 ## Where it stands
 
-propose ✓ · review-proposal Refine ✓ · implement 18/47 · review — · archive —
+propose ✓ · review-proposal Refine ✓ · implement 28/47 · review — · archive —
 
 ## Waiting on you
 
-Implementation is running; no input is required. Groups 1–4 are committed: the four contract
-records, the typecheck gate cleared, the plugin CLI signatures and slsk state commands fixed, and
-plugins now run in Rocketry worker threads off the API event loop with no working-directory
-dependence. Records `0003`, `0005` and `0009` are amended. Group 5 is the CLI client/server
-contract.
+Implementation is running; no input is required. Groups 1–5 are committed: the four contract
+records, the typecheck gate cleared, the plugin CLI signatures and slsk state commands fixed,
+thread execution with no working-directory dependence, and the CLI client/server contract —
+transport-only timeouts, `--local` replacing `LOCAL`, the `output`/`detail` error envelope,
+`ExecutionResult` with no duplicate alarm on interactive runs, CLI routes for every loaded plugin,
+and hardened admin commands. Records `0004`, `0007` and `0009` are amended. Group 6 makes plugin
+state durable.
 
 Two decisions stand as proposed, and reversing either changes one task group: the remote server
 stays the default when neither `--server` nor `INFORMA_SERVER` is given, and `run` stays a single
@@ -75,7 +77,13 @@ thread-identity test), removed `contextlib.chdir` and the literal `state` direct
 `execute`/`write_state`, gave `slsk.fetch_user_file_listing` an explicit state directory for its
 cache, and made `kindle_gcal.main` await its screenshot. Records `0003` and `0005` are amended.
 One pre-existing order-dependent test (`test_execute_plugin_no_mqtt_when_sync`) was made
-self-contained along the way. Group 5 is next.
+self-contained along the way. Group 5 implemented the CLI contract: `register_cli_routes` at
+server start, the `output`/`detail` error envelope with mapped status codes (including a new
+`PluginDisabled`), `ExecutionResult` with an `alarm` switch, transport-only timeouts, `--local`
+replacing `LOCAL`, `INFORMA_SERVER` server resolution, and admin 404/non-JSON handling. Record
+`0004` and `0007` are amended, and the `CLI dispatch` terminology row now names `--local`.
+One deviation: Click's `expose_value=False` also removes the value from `ctx.params`, so `run`'s
+timeout is popped from the callback kwargs in `wrap_cli` rather than read from the context.
 
 The second proposal review follows below as the previous completed stage.
 
@@ -117,4 +125,5 @@ tool, so `tasks.md` is the sole record.
 | 2026-12-22 | implement | group 1: four contract records written and indexed; 4/47 | 7cc5604 |
 | 2026-12-22 | implement | group 2: 131 mypy errors in 17 files cleared, no pins needed; 9/47 | fff661b |
 | 2026-12-22 | implement | group 3: four CLI signatures fixed, slsk state commands corrected, 0009 amended; 12/47 | 4588857 |
-| 2026-12-22 | implement | group 4: thread execution, cwd removal, slsk cache dir, kindle capture awaited; 0003/0005 amended; 18/47 | (this commit) |
+| 2026-12-22 | implement | group 4: thread execution, cwd removal, slsk cache dir, kindle capture awaited; 0003/0005 amended; 18/47 | fa0f639 |
+| 2026-12-22 | implement | group 5: CLI client/server contract; 0004/0007 amended; 28/47 | (this commit) |

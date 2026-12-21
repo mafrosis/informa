@@ -41,12 +41,14 @@ def plugin_enable(plugin_name: str, persist: bool = False):
     Enable a plugin
 
     Raises:
-        HTTPException: If the plugin is already enabled
+        HTTPException: If the plugin is already enabled, or is not known to the server
     '''
     try:
         app.enable_plugin(plugin_name, persist)
     except PluginAlreadyEnabled as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=f'Unknown plugin: {plugin_name}') from e
 
 
 @router.delete('/plugins/{plugin_name}')
@@ -55,9 +57,11 @@ def plugin_disable(plugin_name: str, persist: bool = False):
     Disable a plugin
 
     Raises:
-        HTTPException: If the plugin is already disabled
+        HTTPException: If the plugin is already disabled, or is not known to the server
     '''
     try:
         app.disable_plugin(plugin_name, persist)
     except PluginAlreadyDisabled as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=f'Unknown plugin: {plugin_name}') from e
