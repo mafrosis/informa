@@ -29,7 +29,7 @@ def fastapi():
     'Register the APIRouter with Informa'
 
 
-def find_album_path(query: str) -> Path:
+def find_album_path(query: str) -> Path | None:
     logger.debug('Lookup: %s', query)
 
     if (MP3HOME / Path(query)).is_file():
@@ -40,6 +40,7 @@ def find_album_path(query: str) -> Path:
     for path in MP3HOME.glob(f'**/{query}'):
         if path.is_dir():
             return path
+    return None
 
 
 def try_base64_decode(query: bytes) -> str:

@@ -1,5 +1,6 @@
 import logging
 from dataclasses import dataclass, field
+from typing import cast
 
 import bs4
 import click
@@ -32,11 +33,11 @@ def run(plugin):
     plugin.execute()
 
 
-def main(state: State) -> int:
+def main(state: State) -> int | None:
     return query_cellar_releases(state.products_seen)
 
 
-def query_cellar_releases(products_seen: set[str]) -> int:
+def query_cellar_releases(products_seen: set[WineRelease]) -> int | None:
     try:
         resp = requests.get('https://www.tahbilk.com.au/tahbilk-museum-release', timeout=5)
     except requests.RequestException as e:
@@ -50,9 +51,9 @@ def query_cellar_releases(products_seen: set[str]) -> int:
     # Iterate all products
     for product_info in soup.select('a.product-info'):
         wr = WineRelease(
-            title=product_info.select_one('h4').text,
+            title=cast('bs4.Tag', product_info.select_one('h4')).text,
             url='https://www.tahbilk.com.au' + product_info.attrs['href'],
-            price=product_info.select_one('.wine-club-price .price').text,
+            price=cast('bs4.Tag', product_info.select_one('.wine-club-price .price')).text,
         )
 
         # Alert on anything not already seen
@@ -86,5 +87,5 @@ def cli():
 @cli.command
 def seen(plugin: InformaPlugin):
     'What products have been seen already?'
-    state = plugin.load_state()
+    state = cast('State', plugin.load_state())
     print('\n'.join([f'{wr.title} @ {wr.price}' for wr in state.products_seen]))

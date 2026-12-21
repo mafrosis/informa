@@ -6,9 +6,11 @@ import pathlib
 import tempfile
 from dataclasses import dataclass
 from enum import Enum
+from typing import cast
 
 import click
 import googleapiclient
+import googleapiclient.errors
 import httplib2
 import pytz
 from fastapi import APIRouter, HTTPException
@@ -59,7 +61,7 @@ class Event:
 
     @property
     def duration(self) -> datetime.timedelta | None:
-        if not self.start:
+        if self.start is None or self.end is None:
             return None
         return self.end - self.start
 
@@ -119,8 +121,8 @@ def render(events: list[Event]):
             # Two all-day events
             a.offset = Offset.LEFT
             b.offset = Offset.RIGHT
-        elif a.start is None or b.start is None:
-            # Only one event is all-day
+        elif a.start is None or b.start is None or a.end is None or b.end is None:
+            # Only one event is all-day, or an end date is missing
             return
         elif (a.start < b.end) and (a.end > b.start):
             a.offset = Offset.LEFT
@@ -134,8 +136,8 @@ def render(events: list[Event]):
             timestring = ''
         else:
             start = e.start.hour + (e.start.minute / 60)
-            duration = e.duration.total_seconds() / 3600
-            timestring = f'{e.start.strftime("%-I:%M %p")} - {e.end.strftime("%-I:%M %p")}'
+            duration = cast('datetime.timedelta', e.duration).total_seconds() / 3600
+            timestring = f'{e.start.strftime("%-I:%M %p")} - {cast("datetime.datetime", e.end).strftime("%-I:%M %p")}'
 
         # Default title to timestring if blank
         if not e.title:
@@ -313,7 +315,7 @@ def cli():
 
 @cli.command('render')
 def render_(plugin: InformaPlugin):
-    config = plugin.load_config()
+    config = cast('Config', plugin.load_config())
     events = fetch_calendar(config.gcal_id)
     if events is not None:
         render(events)

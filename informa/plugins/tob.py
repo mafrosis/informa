@@ -6,13 +6,16 @@ import logging
 import os
 import re
 from dataclasses import dataclass, field
+from typing import cast
 
 import bs4
 import click
 import googleapiclient
+import googleapiclient.errors
 import gspread
 import pandas as pd
 import requests
+from gmsa.message import Message
 from google.oauth2.service_account import Credentials
 from gspread_dataframe import get_as_dataframe, set_with_dataframe
 
@@ -34,7 +37,7 @@ class NoExtractionError(Exception):
 
 @dataclass
 class Wine:
-    tag: str  # Daft TOB tag
+    tag: str | None  # Daft TOB tag; can be absent when restored from a spreadsheet
     price: decimal.Decimal
     url: str | None = None  # Product page URL
     image_url: str | None = None
@@ -69,7 +72,7 @@ def run(plugin):
     plugin.execute()
 
 
-def main(state: State) -> int:
+def main(state: State) -> int | None:
     gsuite_creds = os.environ.get('GSUITE_OAUTH_CREDS')
     if not gsuite_creds:
         logger.error('No Google service account credentials')
@@ -85,17 +88,17 @@ def main(state: State) -> int:
 
     msgs = check_for_email()
     if msgs is None:
-        return
+        return None
 
     order = None
 
     try:
         # Parse the first order
-        if (msg := next(iter(msgs), None)) and (order := parse_email(msg.html)) and order:
+        if (msg := next(iter(msgs), None)) and (order := parse_email(cast('str', msg.html))) and order:
             logger.info('Order %s found, with %s wines', order.number, len(order.wines))
             msg.mark_as_read()
     except NoExtractionError:
-        raise_alarm(logger, f'Email dated {msg.date} failed extraction')
+        raise_alarm(logger, f'Email dated {getattr(msg, "date", None)} failed extraction')
         return 0
 
     # Add a newly parsed order to the upstream history.
@@ -111,7 +114,7 @@ def main(state: State) -> int:
     return 0
 
 
-def check_for_email(query: str | None = None) -> Order | None:
+def check_for_email(query: str | None = None) -> list[Message] | None:
     '''
     Fetch theotherbordeaux emails from the wines label
 
@@ -151,7 +154,7 @@ def check_for_email(query: str | None = None) -> Order | None:
     return msgs
 
 
-def parse_email(html: str) -> Order:
+def parse_email(html: str) -> Order | None:
     '''
     Parse the email for the order details
 
@@ -167,10 +170,10 @@ def parse_email(html: str) -> Order:
     order = None
 
     try:
-        body = soup.select_one('#body_content_inner')
+        body = cast('bs4.Tag', soup.select_one('#body_content_inner'))
 
         # Parse total, and attempt to parse discount
-        discount = 0
+        discount = decimal.Decimal(0)
         total = None
         for tr in body.select('tfoot tr, tr.order-totals'):
             th = tr.select_one('th')
@@ -179,16 +182,16 @@ def parse_email(html: str) -> Order:
             text = th.text
 
             if text.strip().startswith('Discount'):
-                discount = decimal.Decimal(tr.select_one('td').text.strip().replace('$', '')) * -1
+                discount = decimal.Decimal(cast('bs4.Tag', tr.select_one('td')).text.strip().replace('$', '')) * -1
 
             if text.strip().startswith('Total'):
-                total = decimal.Decimal(tr.select_one('td').text.strip().replace('$', ''))
+                total = decimal.Decimal(cast('bs4.Tag', tr.select_one('td')).text.strip().replace('$', ''))
 
         if total is None:
             raise NoExtractionError('No total found in email')
 
         # Parse order table header
-        header = body.select_one('h2').text.strip()
+        header = cast('bs4.Tag', body.select_one('h2')).text.strip()
 
         order = Order(
             number=int(header[8 : header.index(']')]),
@@ -206,11 +209,10 @@ def parse_email(html: str) -> Order:
     try:
         # Iterate order line items
         for row in body.select('.order_item'):
-            url = row.select_one('a').attrs['href']
+            url = cast('bs4.Tag', row.select_one('a')).attrs['href']
             quantity = int(row.select('td')[1].text.strip())
-            price = row.select('td')[2].text.strip()
-            price = price.removeprefix('$')
-            price = decimal.Decimal(price)
+            price_text = row.select('td')[2].text.strip()
+            price = decimal.Decimal(price_text.removeprefix('$'))
 
             wines = extract_wines(url, order_line=OrderLine(price, quantity))
 
@@ -236,9 +238,9 @@ def parse_email(html: str) -> Order:
         if order.discount:
             coef = 1 - (order.discount / (order.total + order.discount))
             for wine in order.wines:
-                wine.paid = round(coef * wine.paid, 2)
+                wine.paid = round(coef * cast('decimal.Decimal', wine.paid), 2)
 
-        if divmod(sum(w.paid for w in order.wines), 1)[0] != divmod(order.total, 1)[0]:
+        if divmod(sum(cast('decimal.Decimal', w.paid) for w in order.wines), 1)[0] != divmod(order.total, 1)[0]:
             raise_alarm(logger, f'Divmod fail on order: {order.number}')
 
         create_indentifiers(order)
@@ -390,6 +392,7 @@ def extract_wines(item_url: str, order_line: OrderLine | None = None) -> list[Wi
 
         # Calculate how many multiples of packs were ordered
         # num bottles in order line divided by pack size
+        order_line = cast('OrderLine', order_line)
         num_packs = int(order_line.quantity / len(wines))
         pack_price = order_line.price / num_packs
         undiscounted_pack_price = sum(w.price for w in wines)
@@ -406,7 +409,7 @@ def extract_wines(item_url: str, order_line: OrderLine | None = None) -> list[Wi
 
 
 def create_indentifiers(order: Order):
-    wine_seen = []
+    wine_seen: list[str | None] = []
 
     # Create indexes & identifiers
     for wn in order.wines:
@@ -426,7 +429,7 @@ def merge_upstream(df: pd.DataFrame, orders: list[Order]) -> None:
     for number, order_rows in rows.groupby('number', sort=False):
         first = order_rows.iloc[0]
         order = Order(
-            number=int(number),
+            number=int(cast('str', number)),
             date=pd.to_datetime(first['date']).date(),
             total=decimal.Decimal(str(first['total'])),
             discount=decimal.Decimal(str(first['discount'])),
@@ -494,7 +497,7 @@ def history(plugin: InformaPlugin):
     '''
     Show product stats
     '''
-    df = get_history(plugin.load_state())
+    df = get_history(cast('State', plugin.load_state()))
     df['date'] = pd.to_datetime(df['date'])
     pretty.dataframe(df)
 
@@ -508,11 +511,11 @@ def parse(order: int):
     \b
     ORDER   A single TOB order number
     '''
-    msgs = check_for_email(str(order))
+    msgs = cast('list[Message]', check_for_email(str(order)))
     if msg := next(iter(msgs), None):
-        order = parse_email(msg.html)
-        if order is None:
+        parsed_order = parse_email(cast('str', msg.html))
+        if parsed_order is None:
             return
-        df = pd.DataFrame(_flatten(order))
+        df = pd.DataFrame(_flatten(parsed_order))
         df['date'] = pd.to_datetime(df['date'])
         pretty.dataframe(df)

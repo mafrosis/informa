@@ -3,6 +3,7 @@ import os
 import socket
 import warnings
 from dataclasses import dataclass, field
+from typing import cast
 
 import click
 from cryptography.utils import CryptographyDeprecationWarning
@@ -90,5 +91,5 @@ def cli():
 @cli.command
 def completed(plugin: InformaPlugin):
     'Print completed MEGA downloads'
-    state = plugin.load_state()
+    state = cast('State', plugin.load_state())
     print(yaml.dump(state.completed))

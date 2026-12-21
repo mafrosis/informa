@@ -1,16 +1,15 @@
 import logging
 import os
-from typing import Any
+from typing import Any, cast
 
 import requests
 from jinja2 import Environment, FileSystemLoader
 
 from informa.exceptions import MailgunKeyMissing, MailgunSendFailed, MailgunTemplateFail
-from informa.lib import PluginAdapter
 
 
 def send(
-    logger: logging.Logger | PluginAdapter,
+    logger: logging.Logger | logging.LoggerAdapter,
     subject: str,
     template: str | None = None,
     content: str | dict[str, Any] | None = None,
@@ -64,7 +63,7 @@ def _send(subject: str, template: str | None = None, content: str | dict[str, An
         if not template.endswith('.tmpl'):
             template += '.tmpl'
 
-        body = env.get_template(template).render(**content)
+        body = env.get_template(template).render(**cast('dict[str, Any]', content))
 
     elif isinstance(content, str):
         body = content

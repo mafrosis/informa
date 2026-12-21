@@ -57,19 +57,20 @@ app.configure_cli(plugin_)
 @click.option('--plugins', help='Start informa with a subset of plugins enabled (comma-separated)', default=None)
 def start(host: str, port: int, plugins: str | None):
     'Start the async workers for each plugin, and the API server'
+    plugin_names: list[str] | None = None
     if plugins:
-        plugins = plugins.replace('-', '_').split(',')
+        plugin_names = plugins.replace('-', '_').split(',')
 
-        for i, pn in enumerate(plugins):
+        for i, pn in enumerate(plugin_names):
             if not pn.startswith('informa.plugins.'):
                 plugin_name = f'informa.plugins.{pn}'
-                plugins[i] = plugin_name
+                plugin_names[i] = plugin_name
 
             if plugin_name not in app.plugins:
                 logger.error('Plugin %s not found', plugin_name)
                 return
 
-    asyncio.run(start_app(host, port, plugins))
+    asyncio.run(start_app(host, port, plugin_names))
 
 
 @cli.group('admin')

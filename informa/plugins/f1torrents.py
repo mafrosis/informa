@@ -6,11 +6,13 @@ import re
 import socket
 import xmlrpc.client
 from dataclasses import dataclass, field
+from typing import cast
 from urllib.parse import urlparse
 
 import click
 import feedparser
 import googleapiclient
+import googleapiclient.errors
 import httplib2
 import pytz
 import requests
@@ -87,7 +89,7 @@ def fetch_f1_calendar(plugin: InformaPlugin) -> dict[str, datetime.datetime] | N
         logger.error('Failed to authenticate to Google Calendar API')
         return None
 
-    config = plugin.load_config()
+    config = cast('Config', plugin.load_config())
 
     try:
         events = gc.get_events(
@@ -607,7 +609,7 @@ def cli():
 @cli.command
 def found(plugin: InformaPlugin):
     'What races have we found already?'
-    state = plugin.load_state()
+    state = cast('State', plugin.load_state())
     for race in state.races.values():
         added = 'added  ' if race.added_to_rtorrent is True else 'pending'
         print(f'{added} {race.title}')

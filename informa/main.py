@@ -4,8 +4,11 @@ import importlib
 import inspect
 import logging
 import pathlib
-from typing import Callable
+from typing import TYPE_CHECKING, Callable, cast
 from zoneinfo import ZoneInfo
+
+if TYPE_CHECKING:
+    from types import ModuleType
 
 import click
 import dataclasses_json
@@ -185,7 +188,7 @@ class Informa:
                 plugin = self.plugins[func.__module__]
             except KeyError:
                 # Instantiate an InformaPlugin
-                plugin = InformaPlugin(inspect.getmodule(func))
+                plugin = InformaPlugin(cast('ModuleType', inspect.getmodule(func)))
                 self.plugins[func.__module__] = plugin
 
             plugin.tasks.append(InformaTask(func, condition))
@@ -210,7 +213,7 @@ class Informa:
                 plugin = self.plugins[func.__module__]
             except KeyError:
                 # Instantiate an InformaPlugin
-                plugin = InformaPlugin(inspect.getmodule(func))
+                plugin = InformaPlugin(cast('ModuleType', inspect.getmodule(func)))
                 self.plugins[func.__module__] = plugin
 
             plugin.api = router
@@ -286,7 +289,9 @@ class Informa:
 
         if plugin.api:
             # Remove API router if present
-            routes_to_remove = [route for route in self.fastapi.routes if route.path.startswith(plugin.api.prefix)]
+            routes_to_remove = [
+                route for route in self.fastapi.routes if getattr(route, 'path', '').startswith(plugin.api.prefix)
+            ]
             for route in routes_to_remove:
                 self.fastapi.routes.remove(route)
                 logger.info('Removed router %s from %s', plugin.api.prefix, plugin_name)

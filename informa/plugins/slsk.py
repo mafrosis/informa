@@ -7,6 +7,7 @@ import os
 import pathlib
 import time
 from dataclasses import dataclass, field
+from typing import cast
 
 import click
 import polars as pl
@@ -171,6 +172,7 @@ def fetch_user_file_listing(user: User) -> pl.DataFrame | None:
     if (
         user.date_fetched
         and user.date_fetched > (now_au - datetime.timedelta(days=7))
+        and user.cached_path is not None
         and pathlib.Path(user.cached_path).exists()
     ):
         logger.info('Loading cached files for user: %s', user.username)
@@ -262,7 +264,7 @@ def view_files(plugin: InformaPlugin, user: str):
     \b
     USER  slsk username
     '''
-    state = plugin.load_state()
+    state = cast('State', plugin.load_state())
     if user not in state.users:
         print('Unknown user')
         return
@@ -272,7 +274,7 @@ def view_files(plugin: InformaPlugin, user: str):
     pl.Config.set_tbl_rows(-1)
     pl.Config.set_fmt_str_lengths(300)
 
-    df = pl.read_ipc(state.users[user].cached_path)
+    df = pl.read_ipc(cast('str', state.users[user].cached_path))
     print(df.select(['folder_name', 'dir_path']))
 
 
@@ -285,7 +287,7 @@ def view_completed(plugin: InformaPlugin, user: str):
     \b
     USER  slsk username
     '''
-    state = plugin.load_state()
+    state = cast('State', plugin.load_state())
     if user not in state.users:
         print('Unknown user')
         return
@@ -308,7 +310,7 @@ def remove_completed(plugin: InformaPlugin, user: str, album: str):
     Raises:
         ClickException: If the user, user's completed list, or album is not found
     '''
-    state = plugin.load_state()
+    state = cast('State', plugin.load_state())
 
     if user not in state.users:
         raise click.ClickException(f'Unknown user: {user}')
@@ -320,7 +322,7 @@ def remove_completed(plugin: InformaPlugin, user: str, album: str):
         raise click.ClickException(f'Album {album} not found in completed list for {user}')
 
     # Remove the album
-    state.completed[user].remove(album)
+    state.completed[user].remove(album)  # type: ignore[attr-defined]  # corrected in group 3
 
     # Remove user entry if no completed albums remain
     if not state.completed[user]:
@@ -345,7 +347,7 @@ def rename_user(plugin: InformaPlugin, old_username: str, new_username: str):
     Raises:
         ClickException: If the old user is not found, or the new name already exists
     '''
-    state = plugin.load_state()
+    state = cast('State', plugin.load_state())
 
     if old_username not in state.users:
         raise click.ClickException(f'Unknown user: {old_username}')
@@ -384,7 +386,7 @@ def rename_user_pattern(plugin: InformaPlugin, username: str, old_pattern: str, 
     Raises:
         ClickException: If the user has no completed albums, or the pattern is invalid
     '''
-    state = plugin.load_state()
+    state = cast('State', plugin.load_state())
     if username not in state.completed or not state.completed[username]:
         raise click.ClickException(f'No completed albums found for {username}')
 
@@ -395,7 +397,7 @@ def rename_user_pattern(plugin: InformaPlugin, username: str, old_pattern: str, 
         raise click.ClickException('Invalid pattern supplied')
 
     # Pull the completed albums for old_pattern and reinsert with new_pattern
-    state.users[new_pattern] = state.completed[username].pop(old_pattern)
+    state.users[new_pattern] = state.completed[username].pop(old_pattern)  # type: ignore[assignment]  # corrected in group 3
 
     # Persist changes
     plugin.write_state(state)
@@ -407,7 +409,7 @@ def list_users(plugin: InformaPlugin):
     '''
     List all configured users without state details
     '''
-    config = plugin.load_config()
+    config = cast('Config', plugin.load_config())
     if not config.users:
         click.echo('No users configured')
         return
@@ -429,7 +431,7 @@ def delete_cache(plugin: InformaPlugin, username: str):
     Raises:
         ClickException: If the user is unknown, or no cached file exists
     '''
-    state = plugin.load_state()
+    state = cast('State', plugin.load_state())
     if username not in state.users:
         raise click.ClickException(f'Unknown user: {username}')
 
@@ -468,7 +470,7 @@ def verify_completed(plugin: InformaPlugin, username: str, pattern: str, directo
     Raises:
         ClickException: If the user is unknown
     '''
-    state = plugin.load_state()
+    state = cast('State', plugin.load_state())
 
     # Ensure user exists in state
     if username not in state.users:
@@ -481,7 +483,7 @@ def verify_completed(plugin: InformaPlugin, username: str, pattern: str, directo
         state.completed[username][pattern] = []
 
     # Filter the user's library for albums matching pattern
-    df = pl.read_ipc(state.users[username].cached_path)
+    df = pl.read_ipc(cast('str', state.users[username].cached_path))
     df = df.filter(pl.col('dir_path').str.contains(pattern))
 
     # Track missing and found albums

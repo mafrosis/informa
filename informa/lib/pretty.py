@@ -1,23 +1,31 @@
+from collections.abc import Sequence
+from typing import Any, cast
+
 import pandas as pd
 from rich.console import Console
 from rich.table import Table
 
 
-def table(data: list[dict | str | tuple], columns: list[str], title: str | None = None, pager: bool = False):
+def table(
+    data: Sequence[dict[str, Any] | str | tuple[Any, ...]],
+    columns: Sequence[str],
+    title: str | None = None,
+    pager: bool = False,
+):
     tbl = Table(title=title)
 
     for c in columns:
         tbl.add_column(c.title())
 
     if isinstance(data[0], str):
-        for item in data:
-            tbl.add_row(item)
+        for text in cast('Sequence[str]', data):
+            tbl.add_row(text)
     elif isinstance(data[0], tuple):
-        for item in data:
-            tbl.add_row(*[str(s) for s in item])
+        for row in cast('Sequence[tuple[Any, ...]]', data):
+            tbl.add_row(*[str(s) for s in row])
     else:
-        for item in data:
-            tbl.add_row(*[item[c] for c in columns])
+        for mapping in cast('Sequence[dict[str, Any]]', data):
+            tbl.add_row(*[mapping[c] for c in columns])
 
     console = Console()
     if pager:

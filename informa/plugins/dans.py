@@ -3,6 +3,7 @@ import datetime
 import decimal
 import logging
 from dataclasses import dataclass, field
+from typing import cast
 
 import click
 import pandas as pd
@@ -185,7 +186,7 @@ def cli():
 
 
 def get_history(plugin: InformaPlugin) -> pd.DataFrame:
-    state = plugin.load_state()
+    state = cast('State', plugin.load_state())
     df = pd.DataFrame([
         {
             'id': h.product.id,
@@ -233,7 +234,7 @@ def stats():
 @click.option('--fix', is_flag=True, default=False)
 def validate(plugin: InformaPlugin, fix: bool):
     'Validate and fix state'
-    state = plugin.load_state()
+    state = cast('State', plugin.load_state())
 
     for entry in state.history:
         init = entry.price
@@ -253,7 +254,7 @@ def delete(plugin: InformaPlugin, product_name: str):
     \b
     PRODUCT_NAME: Product name shown in stats command
     '''
-    state = plugin.load_state()
+    state = cast('State', plugin.load_state())
 
     state.history = [entry for entry in state.history if entry.product.name != product_name]
     plugin.write_state(state)

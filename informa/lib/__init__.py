@@ -28,12 +28,16 @@ class StateBase(DataClassJsonMixin):
 class PluginAdapter(logging.LoggerAdapter):
     "Logging wrapper which prepends a plugin's name before each log entry"
 
+    plugin_name: str
+
     def __init__(self, logger_, plugin_name: str | None = None):
         if plugin_name is None:
             # Automatically determine plugin name from calling class
-            plugin_name = inspect.getmodule(inspect.stack()[1][0]).__name__.split('.')[-1]
+            module = inspect.getmodule(inspect.stack()[1][0])
+            plugin_name = 'unknown' if module is None else module.__name__.split('.')[-1]
 
-        super().__init__(logger_, plugin_name.upper())
+        self.plugin_name = plugin_name.upper()
+        super().__init__(logger_, None)
 
     def process(self, msg, kwargs=None):
-        return f'[{self.extra}] {msg}', kwargs
+        return f'[{self.plugin_name}] {msg}', kwargs

@@ -1,5 +1,6 @@
 import logging
 from dataclasses import dataclass
+from typing import cast
 
 import bs4
 import click
@@ -94,5 +95,5 @@ def cli():
 @cli.command
 def current(plugin: InformaPlugin):
     'What is the current HA version?'
-    state = plugin.load_state()
+    state = cast('State', plugin.load_state())
     click.echo(state.last_release_seen or 'Never queried')

@@ -31,7 +31,7 @@ def raise_alarm(logger: logging.Logger | logging.LoggerAdapter, msg: str, ex: Ex
 
     # Format message using PluginAdapter if available, otherwise use raw message
     if hasattr(logger, 'process'):
-        fmtd_msg, _ = logger.process(msg)
+        fmtd_msg, _ = logger.process(msg, {})
     else:
         fmtd_msg = msg
 

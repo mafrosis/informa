@@ -38,7 +38,7 @@ logger = PluginAdapter(logging.getLogger('informa'))
 
 @dataclass
 class InformaTask:
-    func: F
+    func: Callable[..., Any]
     condition: str
 
 
@@ -121,7 +121,9 @@ class InformaPlugin:
 
         def dispatch(**kwargs):
             if bool(os.getenv('LOCAL')):
-                cli_command.inner_callback(self, **kwargs)
+                # inner_callback is attached dynamically by Informa.configure_cli, so it is not
+                # visible to mypy as a Command attribute.
+                cast('Any', cli_command).inner_callback(self, **kwargs)
                 return
 
             try:
@@ -173,7 +175,9 @@ class InformaPlugin:
 
             # Capture stdout from the CLI function and send in HTTP response
             with contextlib.redirect_stdout(io.StringIO()) as f:
-                cli_command.inner_callback(self, **kwargs)
+                # inner_callback is attached dynamically by Informa.configure_cli, so it is not
+                # visible to mypy as a Command attribute.
+                cast('Any', cli_command).inner_callback(self, **kwargs)
             return CliResponse(output=f.getvalue())
 
         return inner
@@ -379,5 +383,7 @@ def publish_plugin_run_to_mqtt(plugin_name: str, state: StateBase):
         logger.warning('Unable to connect to MQTT broker')
         return
 
-    client.publish(f'informa/{plugin_name}/last_run', state.last_run.isoformat(), retain=True)
+    client.publish(
+        f'informa/{plugin_name}/last_run', cast('datetime.datetime', state.last_run).isoformat(), retain=True
+    )
     client.publish(f'informa/{plugin_name}/last_count', state.last_count, retain=True)

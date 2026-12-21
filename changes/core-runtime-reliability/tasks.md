@@ -9,11 +9,11 @@
 
 ## 2. Make the typecheck gate green
 
-- [ ] 2.1 Run `make typecheck` and record the failing files and error count in this group's commit message, as the baseline every later group is measured against
-- [ ] 2.2 Fix the existing mypy errors in `informa/lib/` and `informa/main.py` with type annotations and narrowing only, changing no behaviour — among them `InformaPlugin.wrap_cli`, `Informa.task`, `InformaPlugin.__post_init__`, `PluginAdapter.process`, `raise_alarm` and `pretty.table` — and confirm `make test` still passes
-- [ ] 2.3 Fix the existing mypy errors in the plugins with annotations and narrowing only, changing no behaviour — chiefly `load_state` and `load_config` results used as the plugin's own `State` or `Config` class, and `None`-able BeautifulSoup results — and confirm `make test` still passes
-- [ ] 2.4 For any remaining error caused by the version of a type-stub or typechecking package rather than by this code, pin that package's version in the hatch `test` environment in `pyproject.toml` instead of working around it in code, and name it in this group's commit message
-- [ ] 2.5 Run `{gate}` in its declared order, `{format}` first, so that any change the formatter makes is typechecked before it is committed; commit this group with `make typecheck` green
+- [x] 2.1 Run `make typecheck` and record the failing files and error count in this group's commit message, as the baseline every later group is measured against
+- [x] 2.2 Fix the existing mypy errors in `informa/lib/` and `informa/main.py` with type annotations and narrowing only, changing no behaviour — among them `InformaPlugin.wrap_cli`, `Informa.task`, `InformaPlugin.__post_init__`, `PluginAdapter.process`, `raise_alarm` and `pretty.table` — and confirm `make test` still passes
+- [x] 2.3 Fix the existing mypy errors in the plugins with annotations and narrowing only, changing no behaviour — chiefly `load_state` and `load_config` results used as the plugin's own `State` or `Config` class, and `None`-able BeautifulSoup results — and confirm `make test` still passes
+- [x] 2.4 For any remaining error caused by the version of a type-stub or typechecking package rather than by this code, pin that package's version in the hatch `test` environment in `pyproject.toml` instead of working around it in code, and name it in this group's commit message
+- [x] 2.5 Run `{gate}` in its declared order, `{format}` first, so that any change the formatter makes is typechecked before it is committed; commit this group with `make typecheck` green
 
 ## 3. Plugin contract violations and the state-corrupting commands
 
