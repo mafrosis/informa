@@ -67,8 +67,8 @@
 
 ## 8. Operator documentation and record acceptance
 
-- [ ] 8.1 Add an operator section to `README.md`: choosing a server (`--server`, `INFORMA_SERVER`, the default), `--local`, `--timeout` and `run`'s timeout, that a client timeout does not cancel server work and a retry can report `PluginAlreadyRunning`, exit codes and error output, behaviour on a disabled plugin, `MQTT_HOST`, that remote command paths refer to the server, how to repair an unreadable state file including the `slsk` case, and that a `uv tool` CLI install is a snapshot which must be reinstalled to pick up these changes
-- [ ] 8.2 Set records `0013`–`0016` to `Accepted` and update their rows in `docs/decisions/README.md`, checking that every standing record this change contradicted is marked amended
+- [x] 8.1 Add an operator section to `README.md`: choosing a server (`--server`, `INFORMA_SERVER`, the default), `--local`, `--timeout` and `run`'s timeout, that a client timeout does not cancel server work and a retry can report `PluginAlreadyRunning`, exit codes and error output, behaviour on a disabled plugin, `MQTT_HOST`, that remote command paths refer to the server, how to repair an unreadable state file including the `slsk` case, and that a `uv tool` CLI install is a snapshot which must be reinstalled to pick up these changes
+- [x] 8.2 Set records `0013`–`0016` to `Accepted` and update their rows in `docs/decisions/README.md`, checking that every standing record this change contradicted is marked amended
 - [x] 8.3 Run `{gate}`, and commit this group
 
 ### Deviations from the plan

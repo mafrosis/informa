@@ -4,6 +4,40 @@ Informa
 A python project for running jobs on schedule. Built on the magic of
 [rocketry](https://github.com/Miksus/rocketry).
 
+Operating
+---------
+
+The `informa` command runs the server and talks to one:
+
+- **Starting the server**: `informa start [--host 127.0.0.1] [--port 3000] [--plugins tob,slsk]`
+  enables the named plugins only. Without `--plugins`, every plugin not in the persisted disabled
+  list is enabled. Scheduled plugin work runs in worker threads, so the API stays responsive while
+  plugins run.
+- **Choosing a server** for `plugin` and `admin` commands: `--server <url>`, then the
+  `INFORMA_SERVER` environment variable, then the default `https://informa.mafro.net/`. To talk to
+  a local server: `informa --server http://127.0.0.1:3000 ...` or
+  `INFORMA_SERVER=http://127.0.0.1:3000 informa ...`.
+- **Running without a server**: `informa --local plugin <x> <command>` executes the command in
+  this process, against this directory's `state/` and `config/`. The old `LOCAL` environment
+  variable is no longer read.
+- **Timeouts**: `--timeout` (default 15s) applies to every request; `plugin <x> run` has its own
+  `--timeout` (default 600s). A client timeout does **not** cancel work already running on the
+  server; a retry while that work continues reports `Plugin <x> is already running`.
+- **Errors**: command failures print the server's message to stderr and exit nonzero. Remote
+  command paths (for example `slsk verify-completed DIRECTORY`) are read on the **server**, not
+  the client.
+- **Disabled plugins**: state-inspection commands (`history`, `current`, `seen`, `list-users`, ...)
+  work on a disabled plugin; `run` is refused with the enable command in the message.
+- **State files**: one JSON file per plugin under `STATE_DIR` (default `./state`), named
+  `informa.plugins.<name>.json`. Writes are atomic. MQTT publication is best-effort after the
+  state write, with the broker from `MQTT_HOST` (default `trevor`).
+- **Repairing unreadable state**: an unreadable state file disables only its own plugin, and
+  `admin list` shows the error naming the file. There is no automatic reset — fix the JSON by hand.
+  The known `slsk` corruption caused by an old `rename-user-pattern` puts a `<pattern>: [albums]`
+  entry under `users`; move it to `completed[<username>]`.
+- **Installation**: a `uv tool` CLI install is a snapshot of this checkout at install time; run
+  `uv tool install --force .` from the checkout to pick up these changes.
+
 Development
 -----------
 

@@ -1,19 +1,15 @@
 # core-runtime-reliability — report
 
-**Last stage:** implement · **Next:** review · **State:** running
-**Updated:** 2026-12-22
+**Last stage:** implement · **Next:** review · **State:** running**Updated:** 2026-12-22
 
 ## Where it stands
 
-propose ✓ · review-proposal Refine ✓ · implement 40/47 · review — · archive —
+propose ✓ · review-proposal Refine ✓ · implement 47/47 ✓ · review — · archive —
 
 ## Waiting on you
 
-Implementation is running; no input is required. Groups 1–7 are committed: the four contract
-records, the typecheck gate cleared, plugin signatures and slsk commands fixed, thread execution,
-the CLI contract, durable state, and lifecycle isolation — import failures recorded with rollback,
-route identity tracking, and contract-conditional common commands. Records `0003`–`0009` are all
-amended. Group 8 finishes with operator documentation and record acceptance.
+Nothing — implementation is complete and every gate is green. Run `/wf-review` next; the
+recommendation below scopes it.
 
 Two decisions stand as proposed, and reversing either changes one task group: the remote server
 stays the default when neither `--server` nor `INFORMA_SERVER` is given, and `run` stays a single
@@ -63,35 +59,58 @@ does not cancel work already running on the server.
 - [review-proposal] The thread-execution test compares `threading.get_ident()` on the task and loop threads — over sleeps and timing tolerances, which would be flaky and measure the property only indirectly
 - [review-proposal] MQTT uses paho's `connect_timeout` and `wait_for_publish(timeout=...)` with its network loop managed in `finally`, and `MQTT_HOST` applies to `setup_mqtt` too — the pinned client exposes both bounds, and one configurable host must cover every publish path
 
-## Latest stage: implement (in progress)
+## Latest stage: Implementation Complete
 
-Groups 1–2 are complete. `0013`–`0016` are written with status `Proposed` and indexed. The
-typecheck gate is green: 131 baseline errors in 17 files were cleared with annotations and
-narrowing only; no type-stub or typechecking package needed pinning. Group 3 fixed the four
-plugin-owned CLI signatures that took no plugin parameter (`dans.stats`, `tob.parse`,
-`f1torrents.get_torrents`, `kindle_gcal.capture_`), pinned by a walking test, and corrected the two
-slsk commands that corrupted state. Group 4 switched Rocketry to `execution='thread'` (pinned by a
-thread-identity test), removed `contextlib.chdir` and the literal `state` directory from
-`execute`/`write_state`, gave `slsk.fetch_user_file_listing` an explicit state directory for its
-cache, and made `kindle_gcal.main` await its screenshot. Records `0003` and `0005` are amended.
-One pre-existing order-dependent test (`test_execute_plugin_no_mqtt_when_sync`) was made
-self-contained along the way. Group 5 implemented the CLI contract: `register_cli_routes` at
-server start, the `output`/`detail` error envelope with mapped status codes (including a new
-`PluginDisabled`), `ExecutionResult` with an `alarm` switch, transport-only timeouts, `--local`
-replacing `LOCAL`, `INFORMA_SERVER` server resolution, and admin 404/non-JSON handling. Record
-`0004` and `0007` are amended, and the `CLI dispatch` terminology row now names `--local`.
-One deviation: Click's `expose_value=False` also removes the value from `ctx.params`, so `run`'s
-timeout is popped from the callback kwargs in `wrap_cli` rather than read from the context.
-Group 6 made state durable: atomic `write_state` (serialise, temp file, `os.replace`), MQTT
-published after persistence with bounded `connect_timeout`/`wait_for_publish` and `MQTT_HOST`,
-`load_state` raising `StateJsonDecodeError` for unreadable state instead of silently resetting,
-`refresh_metadata` for `admin list` and post-run fields, and a per-plugin execution lock raising
-`PluginAlreadyRunning`. Records `0005`, `0006` and `0008` are amended.
-Group 7 isolated plugin loading and lifecycle: `Informa.init` tolerates any import exception and
-rolls back partial decorator registration (recorded in `load_errors`, shown by `admin list`);
-`enable_plugin` records the routes it adds and `disable_plugin` removes them by identity;
-`configure_cli` drops invalid-signature commands at load and adds `run`/`last-run` only to plugins
-that define `main`. Records `0004`, `0006` and `0009` carry the amendment.
+**Change:** core-runtime-reliability
+**Progress:** 47/47 tasks complete ✓
+
+### Completed This Session
+
+All eight groups: contract records `0013`–`0016` (now Accepted, with `0003`–`0009` amended); the
+typecheck gate cleared (131 baseline mypy errors in 17 files, annotations only, no pins); the four
+broken CLI signatures and the two state-corrupting slsk commands fixed; thread execution with no
+working-directory dependence; the CLI client/server contract (transport-only timeouts, `--local`,
+error envelope, `ExecutionResult`, `register_cli_routes`, hardened admin commands); durable state
+(atomic writes, bounded best-effort MQTT with `MQTT_HOST`, fail-closed state loading,
+`refresh_metadata`, per-plugin lock); lifecycle isolation (import rollback, route identity,
+contract-conditional commands); and the operator section in `README.md`.
+
+One deviation recorded in `tasks.md`: Click's `expose_value=False` also removes the value from
+`ctx.params`, so `run`'s timeout is popped from the callback kwargs in `wrap_cli`.
+
+### Recommended Test Plan
+
+See `test_plan.md` (staged with this commit): the four gate commands, sixteen targeted pytest
+invocations, and a manual pass against a sandboxed local server covering run reporting, disabled
+plugins, timeout-then-retry 409, corrupt-state recovery, and MQTT_HOST.
+
+### Review Recommendation
+
+**Run `/wf-review`**
+
+Conditions unmet: 3 of 4 — new mechanisms and interfaces were authored (`register_cli_routes`,
+`ExecutionResult`, `PluginDisabled`/`PluginAlreadyRunning`, `refresh_metadata`, route-identity
+tracking, the per-plugin lock); not every promised clause is pinned by a named test (the
+`Invalid state` admin-list rendering path and the full server boot flow are untested); and the
+production diff is far larger than a reviewer can hold in their head (2,684 lines across 29 files
+including tests). Guards themselves are largely covered: 15 of the 17 new client/contract tests
+were observed failing before implementation, and `{coverage}`/`{coverage-gaps}` are undeclared in
+`PROJECT.md`, so no coverage profile was produced.
+
+| Signal | This session |
+|---|---|
+| Production lines changed | ~1,700 in `informa/` (29 files changed incl. tests: +1980/−329) |
+| New mechanism, interface or module boundary | `register_cli_routes`, `ExecutionResult`, `PluginDisabled`/`PluginAlreadyRunning`, `refresh_metadata`, `api_routes` identity tracking, per-plugin lock, `load_errors` |
+| Guards added, and mutation-proven red | 15 of 17 observed red-first; 2 (`LOCAL` ignored, flag-beats-env) assert behaviour the old code already satisfied |
+| Behaviours promised, and pinned by a named test | most; `Invalid state` admin-list rendering and the end-to-end server boot path are untested |
+| Provenance of this session's work | proposal's What Changes |
+| Artifact volume | ~500 lines across proposal/design/tasks |
+
+**What would change this:** a smaller diff (fewer groups per session) or pinning the two untested
+clauses would drop the count; neither happened, so the full review stands.
+
+The todo mirror's authoritative record is `tasks.md`; this harness ran the session todo list
+directly from it.
 
 The second proposal review follows below as the previous completed stage.
 
@@ -136,4 +155,5 @@ tool, so `tasks.md` is the sole record.
 | 2026-12-22 | implement | group 4: thread execution, cwd removal, slsk cache dir, kindle capture awaited; 0003/0005 amended; 18/47 | fa0f639 |
 | 2026-12-22 | implement | group 5: CLI client/server contract; 0004/0007 amended; 28/47 | 5d2acc5 |
 | 2026-12-22 | implement | group 6: durable state; 0005/0006/0008 amended; 34/47 | a8c897c |
-| 2026-12-22 | implement | group 7: lifecycle isolation; 0004/0006/0009 amended; 40/47 | (this commit) |
+| 2026-12-22 | implement | group 7: lifecycle isolation; 0004/0006/0009 amended; 40/47 | a76d26e |
+| 2026-12-22 | implement | group 8: operator docs, records accepted; test plan written; 47/47 | (this commit) |
