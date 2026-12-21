@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Callable, cast
 from zoneinfo import ZoneInfo
 
 if TYPE_CHECKING:
-    from types import ModuleType
+    from types import FrameType, ModuleType
 
 import click
 import dataclasses_json
@@ -37,9 +37,11 @@ class Informa:
     rocketry: Rocketry
     fastapi: FastAPI
     config: AppConfig
+    load_errors: dict[str, str]
 
     def __init__(self):
         self.plugins = {}
+        self.load_errors = {}
         self.rocketry = Rocketry(
             config={
                 # Scheduled plugin work runs in worker threads so the API event loop stays
@@ -64,20 +66,32 @@ class Informa:
         def health():
             return {'status': 'healthy'}
 
-    def init(self):  # noqa: PLR6301
-        plugin_path = pathlib.Path(inspect.getfile(inspect.currentframe())).parent / 'plugins'
+    def init(self, plugin_path: pathlib.Path | None = None):
+        '''
+        Import every plugin module so decorators can register tasks and API routers.
+
+        Args:
+            plugin_path: Directory to import from; defaults to this package's plugins directory
+        '''
+        if plugin_path is None:
+            frame = cast('FrameType', inspect.currentframe())
+            plugin_path = pathlib.Path(inspect.getfile(frame)).parent / 'plugins'
 
         for plug in plugin_path.glob('*.py'):
             # Convert dashes into underscores for python imports
             module_name = plug.stem.replace('-', '_')
+            full_name = f'informa.plugins.{module_name}'
 
             try:
                 # Dynamic import
-                importlib.import_module(f'informa.plugins.{module_name}')
+                importlib.import_module(full_name)
 
-            except ModuleNotFoundError as e:
+            except Exception as e:  # noqa: BLE001
+                # A failed import must not prevent the remaining plugins from loading; roll back
+                # any partial registration its decorators managed before the failure
                 logger.error('Plugin "%s" not loaded: %s', plug.name, e)
-                continue
+                self.plugins.pop(full_name, None)
+                self.load_errors[full_name] = f'{e.__class__.__name__}: {e}'
 
     def configure_cli(self, informa_cli: click.core.Group):
         for plugin in self.plugins.values():
@@ -85,10 +99,16 @@ class Informa:
                 logger.debug('No CLI defined on plugin %s', plugin.name)
                 continue
 
-            # CLI commands are marshalled to a remote Informa server via HTTP.
-            # This code wraps each CLI function callback, and modifies the Click handler code to
-            # point to a HTTP dispatcher.
+            # Drop commands whose callback does not take the plugin object first; they would only
+            # fail at invocation
+            for name, cmd in list(plugin.cli.commands.items()):
+                first = next(iter(inspect.signature(cmd.callback).parameters), None)
+                if first != 'plugin':
+                    logger.error('Dropping CLI command %s.%s: first parameter must be InformaPlugin', plugin.name, name)
+                    del plugin.cli.commands[name]
 
+            # CLI commands are marshalled to a remote Informa server via HTTP.
+            # Wrap each remaining CLI command with the HTTP dispatcher.
             for name, cmd in plugin.cli.commands.items():
                 # Track the underlying function for calling during the HTTP handler
                 plugin.cli.commands[name].inner_callback = cmd.callback
@@ -103,16 +123,17 @@ class Informa:
 
             informa_cli.add_command(plugin.cli)
 
-            # Add common commands to plugin CLI
+            # Common commands only make sense for plugins that implement main
             plugin.module.cli.context_settings = {'obj': plugin}
-            plugin.module.cli.add_command(plugin.command_last_run)
-            plugin.module.cli.add_command(plugin.command_run_now)
+            if getattr(plugin.module, 'main', None) is not None:
+                plugin.module.cli.add_command(plugin.command_last_run)
+                plugin.module.cli.add_command(plugin.command_run_now)
 
-            # Redirect core plugin commands via HTTP callback also
-            plugin.cli.commands['last-run'].inner_callback = InformaPlugin.last_run_impl
-            plugin.cli.commands['last-run'] = plugin.wrap_cli(plugin.command_last_run)
-            plugin.cli.commands['run'].inner_callback = InformaPlugin.run_now_impl
-            plugin.cli.commands['run'] = plugin.wrap_cli(plugin.command_run_now)
+                # Redirect core plugin commands via HTTP callback also
+                plugin.cli.commands['last-run'].inner_callback = InformaPlugin.last_run_impl
+                plugin.cli.commands['last-run'] = plugin.wrap_cli(plugin.command_last_run)
+                plugin.cli.commands['run'].inner_callback = InformaPlugin.run_now_impl
+                plugin.cli.commands['run'] = plugin.wrap_cli(plugin.command_run_now)
 
     def _setup_task_failure_handler(self):
         '''
@@ -248,8 +269,10 @@ class Informa:
             logger.info('Started task %s', task_name)
 
         if plugin.api:
-            # Register FastAPI routers
+            # Register FastAPI routers, tracking exactly the routes this enablement added
+            before = len(self.fastapi.routes)
             self.fastapi.include_router(plugin.api)
+            plugin.api_routes = list(self.fastapi.routes[before:])
             logger.info('Added FastAPI router %s from %s', plugin.api.prefix, plugin_name)
 
         if persist:
@@ -301,13 +324,14 @@ class Informa:
                 pass
 
         if plugin.api:
-            # Remove API router if present
-            routes_to_remove = [
-                route for route in self.fastapi.routes if getattr(route, 'path', '').startswith(plugin.api.prefix)
-            ]
-            for route in routes_to_remove:
-                self.fastapi.routes.remove(route)
-                logger.info('Removed router %s from %s', plugin.api.prefix, plugin_name)
+            # Remove exactly the routes enablement added, by identity
+            for route in plugin.api_routes:
+                try:
+                    self.fastapi.routes.remove(route)
+                    logger.info('Removed route %s from %s', getattr(route, 'path', ''), plugin_name)
+                except ValueError:
+                    pass
+            plugin.api_routes = []
 
         if persist:
             # Persist plugin disabled state to disk for next restart

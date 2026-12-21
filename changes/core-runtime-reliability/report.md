@@ -5,16 +5,15 @@
 
 ## Where it stands
 
-propose ✓ · review-proposal Refine ✓ · implement 34/47 · review — · archive —
+propose ✓ · review-proposal Refine ✓ · implement 40/47 · review — · archive —
 
 ## Waiting on you
 
-Implementation is running; no input is required. Groups 1–6 are committed: the four contract
+Implementation is running; no input is required. Groups 1–7 are committed: the four contract
 records, the typecheck gate cleared, plugin signatures and slsk commands fixed, thread execution,
-the CLI contract, and durable state — atomic writes, publication after persistence with bounded
-paho waits and `MQTT_HOST`, fail-closed state loading with `refresh_metadata`, and the per-plugin
-execution lock. Records `0003`–`0009` are amended. Group 7 isolates plugin loading and lifecycle
-failures.
+the CLI contract, durable state, and lifecycle isolation — import failures recorded with rollback,
+route identity tracking, and contract-conditional common commands. Records `0003`–`0009` are all
+amended. Group 8 finishes with operator documentation and record acceptance.
 
 Two decisions stand as proposed, and reversing either changes one task group: the remote server
 stays the default when neither `--server` nor `INFORMA_SERVER` is given, and `run` stays a single
@@ -88,6 +87,11 @@ published after persistence with bounded `connect_timeout`/`wait_for_publish` an
 `load_state` raising `StateJsonDecodeError` for unreadable state instead of silently resetting,
 `refresh_metadata` for `admin list` and post-run fields, and a per-plugin execution lock raising
 `PluginAlreadyRunning`. Records `0005`, `0006` and `0008` are amended.
+Group 7 isolated plugin loading and lifecycle: `Informa.init` tolerates any import exception and
+rolls back partial decorator registration (recorded in `load_errors`, shown by `admin list`);
+`enable_plugin` records the routes it adds and `disable_plugin` removes them by identity;
+`configure_cli` drops invalid-signature commands at load and adds `run`/`last-run` only to plugins
+that define `main`. Records `0004`, `0006` and `0009` carry the amendment.
 
 The second proposal review follows below as the previous completed stage.
 
@@ -131,4 +135,5 @@ tool, so `tasks.md` is the sole record.
 | 2026-12-22 | implement | group 3: four CLI signatures fixed, slsk state commands corrected, 0009 amended; 12/47 | 4588857 |
 | 2026-12-22 | implement | group 4: thread execution, cwd removal, slsk cache dir, kindle capture awaited; 0003/0005 amended; 18/47 | fa0f639 |
 | 2026-12-22 | implement | group 5: CLI client/server contract; 0004/0007 amended; 28/47 | 5d2acc5 |
-| 2026-12-22 | implement | group 6: durable state; 0005/0006/0008 amended; 34/47 | (this commit) |
+| 2026-12-22 | implement | group 6: durable state; 0005/0006/0008 amended; 34/47 | a8c897c |
+| 2026-12-22 | implement | group 7: lifecycle isolation; 0004/0006/0009 amended; 40/47 | (this commit) |

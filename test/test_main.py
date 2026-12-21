@@ -200,6 +200,32 @@ def make_cli_module(name='informa.plugins.test_cli_plugin'):
         'Show something'
         print('showing')
 
+    def main(state):
+        return 0
+
+    mod.cli = cli
+    mod.main = main
+    return mod
+
+
+def make_mainless_cli_module(name='informa.plugins.test_mainless'):
+    'A CLI-only module without main, like informa.plugins.mp3'
+    from types import ModuleType
+
+    import click
+    from informa.lib.plugin import InformaPlugin
+
+    mod = ModuleType(name)
+
+    @click.group(name='test-mainless')
+    def cli():
+        'Mainless plugin CLI'
+
+    @cli.command
+    def info(plugin: InformaPlugin):
+        'Show info'
+        print('info')
+
     mod.cli = cli
     return mod
 
@@ -295,6 +321,158 @@ class TestRegisterCliRoutes:
         assert cli_route_count() == before
         informa_app.disable_plugin(mod.__name__)
         assert cli_route_count() == before
+
+
+class TestImportFailureIsolation:
+    '''A broken plugin does not prevent the others from loading
+
+    Fails without the Informa.init contract: an import exception other than ModuleNotFoundError
+    aborts the whole discovery loop, and a plugin whose decorators ran before the failure stays
+    registered as a broken entry.
+    '''
+
+    def test_import_failure_recorded_and_rolled_back(self, informa_app, tmp_path):
+        for name in ('aaa_good', 'bbb_broken', 'ccc_second'):
+            (tmp_path / f'{name}.py').write_text('')
+
+        imported = []
+
+        def fake_import(module_name):
+            imported.append(module_name)
+            if module_name.endswith('bbb_broken'):
+                def dummy(plugin):
+                    pass
+
+                dummy.__module__ = 'informa.plugins.bbb_broken'
+                informa_app.task('every 1 hours')(dummy)
+                raise ImportError('broken dependency')
+            return Mock()
+
+        with patch('informa.main.importlib.import_module', side_effect=fake_import):
+            informa_app.init(plugin_path=tmp_path)
+
+        assert len(imported) == 3, 'a broken plugin prevented the remaining plugins from loading'
+        assert 'informa.plugins.bbb_broken' not in informa_app.plugins, 'partial registration survived'
+        assert 'informa.plugins.bbb_broken' in informa_app.load_errors
+        assert 'ImportError' in informa_app.load_errors['informa.plugins.bbb_broken']
+
+
+class TestRouteLifecycle:
+    '''Enable and disable track the routes they add and remove them by identity
+
+    Fails without the Informa.enable_plugin contract: disabling matches routes by path prefix and
+    can remove another plugin's routes, while surviving CLI routes duplicate on re-enable.
+    '''
+
+    def _make_plugin(self, informa_app, mock_plugin_module, router):
+        from informa.lib.plugin import InformaPlugin
+
+        plugin = InformaPlugin(mock_plugin_module)
+        plugin.api = router
+        plugin.enabled = False
+        informa_app.plugins[mock_plugin_module.__name__] = plugin
+        return plugin
+
+    def test_repeated_cycles_leave_no_duplicates(self, informa_app, mock_plugin_module):
+        from fastapi import APIRouter
+
+        router = APIRouter(prefix='/kindle-test')
+
+        @router.get('/one')
+        def one():
+            return {}
+
+        @router.get('/two')
+        def two():
+            return {}
+
+        self._make_plugin(informa_app, mock_plugin_module, router)
+
+        for _ in range(3):
+            informa_app.enable_plugin(mock_plugin_module.__name__)
+            paths = sorted(r.path for r in informa_app.fastapi.routes if r.path.startswith('/kindle-test'))
+            assert paths == ['/kindle-test/one', '/kindle-test/two']
+            informa_app.disable_plugin(mock_plugin_module.__name__)
+            assert not [r for r in informa_app.fastapi.routes if r.path.startswith('/kindle-test')]
+
+    def test_disable_removes_only_its_own_routes(self, informa_app, mock_plugin_module):
+        from fastapi import APIRouter
+
+        from informa.lib.plugin import InformaPlugin
+
+        router_a = APIRouter(prefix='/test')
+
+        @router_a.get('/a')
+        def a():
+            return {}
+
+        router_b = APIRouter(prefix='/test-other')
+
+        @router_b.get('/b')
+        def b():
+            return {}
+
+        plugin_a = self._make_plugin(informa_app, mock_plugin_module, router_a)
+
+        # The second plugin needs its own module identity
+        from types import ModuleType
+
+        mod_b = ModuleType('informa.plugins.other')
+        plugin_b = InformaPlugin(mod_b)
+        plugin_b.api = router_b
+        plugin_b.enabled = False
+        informa_app.plugins[mod_b.__name__] = plugin_b
+
+        informa_app.enable_plugin(mock_plugin_module.__name__)
+        informa_app.enable_plugin(mod_b.__name__)
+        informa_app.disable_plugin(mock_plugin_module.__name__)
+
+        paths = sorted(r.path for r in informa_app.fastapi.routes if r.path.startswith('/test'))
+        assert paths == ['/test-other/b']
+
+
+class TestCommonCommands:
+    '''Common commands follow the plugin authoring contract
+
+    Fails without the Informa.configure_cli contract: run and last-run are added to plugins
+    without main, and invalid callback signatures survive to invocation.
+    '''
+
+    @patch('informa.lib.plugin.InformaPlugin.__post_init__', return_value=None)
+    def test_mainless_plugin_gets_no_common_commands(self, mock_post_init, informa_app):
+        import click
+
+        from informa.lib.plugin import InformaPlugin
+
+        mod = make_mainless_cli_module()
+        plugin = InformaPlugin(mod)
+        informa_app.plugins[mod.__name__] = plugin
+
+        informa_app.configure_cli(click.Group('informa'))
+
+        assert 'run' not in plugin.cli.commands
+        assert 'last-run' not in plugin.cli.commands
+        assert 'info' in plugin.cli.commands
+
+    @patch('informa.lib.plugin.InformaPlugin.__post_init__', return_value=None)
+    def test_invalid_signature_dropped_at_load(self, mock_post_init, informa_app):
+        import click
+
+        from informa.lib.plugin import InformaPlugin
+
+        mod = make_cli_module()
+
+        @mod.cli.command
+        def bad_cmd():
+            'No plugin parameter'
+
+        plugin = InformaPlugin(mod)
+        informa_app.plugins[mod.__name__] = plugin
+
+        informa_app.configure_cli(click.Group('informa'))
+
+        assert 'bad-cmd' not in plugin.cli.commands
+        assert 'show' in plugin.cli.commands
 
 
 class TestEnablePlugin:

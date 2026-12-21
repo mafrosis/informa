@@ -14,6 +14,11 @@ Also amended by [0015](0015-server-owned-durable-plugin-state.md): `InformaPlugi
 state during construction, so a corrupt state file can no longer abort the import path; a state
 error is confined to its plugin and reported by `plugin_list`.
 
+Also amended by [0016](0016-isolate-plugin-load-and-lifecycle-failures.md): discovery tolerates any
+import exception and records the error against the plugin, rolling back partial decorator
+registration; `enable_plugin` records the routes it adds and `disable_plugin` removes those route
+objects by identity instead of matching by prefix.
+
 ## Context
 
 Informa discovers plugins by importing modules, creates plugin objects through decorators, and

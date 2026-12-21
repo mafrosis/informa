@@ -17,6 +17,17 @@ def plugin_list():
     '''
     data = []
 
+    for plugin_name, error in sorted(app.load_errors.items()):
+        data.append({
+            'name': plugin_name,
+            'last_run': None,
+            'last_count': None,
+            'enabled': False,
+            'tasks': [],
+            'error': error,
+            'error_kind': 'load',
+        })
+
     for plugin_name, plugin in sorted(app.plugins.items()):
         try:
             plugin.refresh_metadata()

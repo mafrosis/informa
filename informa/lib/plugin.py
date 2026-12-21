@@ -76,6 +76,7 @@ class InformaPlugin:
     last_run: datetime.datetime | None = None
     last_count: int | None = None
     commands: dict[str, click.core.Command] | None = None
+    api_routes: list[Any] = field(default_factory=list)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     def __post_init__(self):

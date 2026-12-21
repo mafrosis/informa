@@ -11,6 +11,10 @@ registered once at server start for every loaded plugin, enabled or not, so a di
 its CLI routes and only `run` is refused. The sentence above that a startup-disabled plugin
 receives neither API nor CLI routes now holds only for the plugin's API router.
 
+Also amended by [0016](0016-isolate-plugin-load-and-lifecycle-failures.md): the lib-owned `run` and
+`last-run` commands are added only to plugins that define `main`, and a custom command whose
+callback does not take the `InformaPlugin` first is dropped at load with a logged error.
+
 ## Context
 
 Plugins can contribute scheduled work, HTTP endpoints, and Click commands to Informa. The way those

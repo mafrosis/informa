@@ -55,14 +55,14 @@
 - [x] 6.4 Add a failing test that a state file with invalid JSON syntax raises `StateJsonDecodeError` naming the plugin and file instead of silently initialising fresh state, that a schema-invalid file does the same, and that importing `informa.cli`, listing plugins and loading every other plugin still succeed; then remove the state read from `InformaPlugin.__post_init__`, add `refresh_metadata` to read `last_run` and `last_count` on demand for `plugin_list` and after a successful `execute`, and update the fixtures in `test_plugin.py` that patch `__post_init__`
 - [x] 6.5 Add a failing test that a second `InformaPlugin.execute` on the same plugin while one is running raises `PluginAlreadyRunning`, and that the CLI surface reports it as 409; then add the per-plugin lock and the exception, subclassing `AppError`
 - [x] 6.6 Mark records `0005`, `0006` and `0008` `Accepted (amended)` wherever this group makes a sentence in them false — the silent reset on invalid JSON, the eager state load at plugin construction, and publication before the state write — with an amendment block naming `0015` and what it changes, update their index rows, and review the MQTT test named in `0008` as misnamed
-- [ ] 6.7 Run `{gate}` including `make typecheck`, and commit this group
+- [x] 6.7 Run `{gate}` including `make typecheck`, and commit this group
 
 ## 7. Plugin loading and lifecycle isolation
 
-- [ ] 7.1 Add a failing test that a plugin module which registers a task and then raises `ImportError` is recorded with its error on `Informa`, has its partial `InformaPlugin` removed, is shown by `plugin_list`, and does not prevent the remaining plugins from loading; then make `Informa.init` tolerate any import exception and roll back that partial registration
-- [ ] 7.2 Add failing tests that disabling then re-enabling `kindle_gcal` three times leaves exactly one copy of each of its routes, and that disabling a plugin whose API prefix is a prefix of another plugin's router removes none of the other plugin's routes; then record the routes `enable_plugin` adds on the plugin and remove those objects in `disable_plugin`
-- [ ] 7.3 Add a failing test that `run` and `last-run` are absent from a plugin without `main` (such as `mp3`) and that a command failing the parameter check is dropped with a logged error; then implement both in `Informa.configure_cli`
-- [ ] 7.4 Mark records `0004`, `0006` and `0009` `Accepted (amended)` wherever this group makes a sentence in them false, with an amendment block naming `0016` and what it changes, and update their index rows
+- [x] 7.1 Add a failing test that a plugin module which registers a task and then raises `ImportError` is recorded with its error on `Informa`, has its partial `InformaPlugin` removed, is shown by `plugin_list`, and does not prevent the remaining plugins from loading; then make `Informa.init` tolerate any import exception and roll back that partial registration
+- [x] 7.2 Add failing tests that disabling then re-enabling `kindle_gcal` three times leaves exactly one copy of each of its routes, and that disabling a plugin whose API prefix is a prefix of another plugin's router removes none of the other plugin's routes; then record the routes `enable_plugin` adds on the plugin and remove those objects in `disable_plugin`
+- [x] 7.3 Add a failing test that `run` and `last-run` are absent from a plugin without `main` (such as `mp3`) and that a command failing the parameter check is dropped with a logged error; then implement both in `Informa.configure_cli`
+- [x] 7.4 Mark records `0004`, `0006` and `0009` `Accepted (amended)` wherever this group makes a sentence in them false, with an amendment block naming `0016` and what it changes, and update their index rows
 - [ ] 7.5 Run `{gate}` including `make typecheck`, and commit this group
 
 ## 8. Operator documentation and record acceptance
