@@ -41,7 +41,12 @@ def main(_) -> int:
 
 
 def check_for_email():
-    'Fetch unread email with HSBC label'
+    '''
+    Fetch unread email with HSBC label
+
+    Returns:
+        The most recent unread statement email, or None if none found
+    '''
     try:
         gmail = Gmail(
             credentials=Credentials.from_service_account_file(
@@ -99,7 +104,12 @@ def process_statement(msg) -> bool:
 
 
 def _capture_transto_logging() -> io.StringIO:
-    'Add a handler to capture logging from transto'
+    '''
+    Add a handler to capture logging from transto
+
+    Returns:
+        Stream capturing the transto log output
+    '''
     transto_logger = logging.getLogger('transto')
     transto_logger.setLevel(logging.INFO)
     log_stream = io.StringIO()

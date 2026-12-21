@@ -43,7 +43,12 @@ def main(state: State) -> int:
 
 
 def fetch_ha_releases(last_release_seen: str | None) -> NewVersion | None:
-    'Fetch the HA release notes and parse the HTML'
+    '''
+    Fetch the HA release notes and parse the HTML
+
+    Returns:
+        The new release version, or None if no new release found
+    '''
     try:
         # Fetch release notes page
         resp = requests.get('https://www.home-assistant.io/blog/categories/release-notes/', timeout=5)

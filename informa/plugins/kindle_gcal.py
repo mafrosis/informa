@@ -91,7 +91,12 @@ def main(_: StateBase, config: Config) -> int:
 
 
 def get_tmpdir() -> str:
-    'Fetch the current tmpdir, creating if missing'
+    '''
+    Fetch the current tmpdir, creating if missing
+
+    Returns:
+        Name of the plugin's TemporaryDirectory
+    '''
     if getattr(app.fastapi.state, 'data', None):
         if __name__ not in app.fastapi.state.data:
             # Create if unset
@@ -195,6 +200,9 @@ async def capture():
 def fetch_calendar(gcal_id: str) -> list[Event] | None:
     '''
     Fetch a Google Calendar and return Event objects
+
+    Returns:
+        List of Event objects, or None if credentials are missing
     '''
     gsuite_creds = os.environ.get('GSUITE_OAUTH_CREDS')
     if not gsuite_creds:
@@ -262,7 +270,15 @@ def shutdown_event():
 
 @router.get('/html')
 def serve_html():
-    'Serve the HTML calendar for JPG capture by playwright'
+    '''
+    Serve the HTML calendar for JPG capture by playwright
+
+    Returns:
+        FileResponse with the rendered HTML calendar
+
+    Raises:
+        HTTPException: If the HTML calendar has not been rendered yet
+    '''
     tmpdir = get_tmpdir()
 
     if pathlib.Path(f'{tmpdir}/informa-kindle-gcal-index.html').exists():
@@ -273,7 +289,15 @@ def serve_html():
 
 @router.get('/image')
 def serve_image():
-    'Serve the PNG calendar for Kindle to fetch periodically'
+    '''
+    Serve the PNG calendar for Kindle to fetch periodically
+
+    Returns:
+        FileResponse with the rendered PNG calendar
+
+    Raises:
+        HTTPException: If the PNG calendar has not been rendered yet
+    '''
     tmpdir = get_tmpdir()
 
     if pathlib.Path(f'{tmpdir}/informa-kindle-gcal-grey.png').exists():

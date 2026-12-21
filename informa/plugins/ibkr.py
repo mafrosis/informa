@@ -97,7 +97,15 @@ def run(plugin):
 
 
 def main(state: State, config: Config) -> int:
-    'Fetch the portfolio via the Flex Web Service, render into state and a Google Sheet'
+    '''
+    Fetch the portfolio via the Flex Web Service, render into state and a Google Sheet
+
+    Returns:
+        Number of positions and cash balances fetched
+
+    Raises:
+        FlexQueryError: If the Flex Web Service request fails
+    '''
     token = os.environ.get('IBKR_FLEX_TOKEN')
     if not token:
         logger.error('IBKR_FLEX_TOKEN environment variable is not set')
@@ -207,7 +215,12 @@ def get_statement(token: str, ref_code: str) -> str:
 
 
 def _norm(field: str) -> str:
-    'Normalise a section or header name for matching, ignoring case and spaces'
+    '''
+    Normalise a section or header name for matching, ignoring case and spaces
+
+    Returns:
+        The normalised field name
+    '''
     return field.strip().lower().replace(' ', '')
 
 
@@ -308,7 +321,12 @@ def extract_portfolio(sections: dict[str, Section]) -> Portfolio:
 
 
 def _parse_float(val: str) -> float | None:
-    'Return float or None for blank/invalid values'
+    '''
+    Return float or None for blank/invalid values
+
+    Returns:
+        Parsed float value, or None if the value is blank or invalid
+    '''
     try:
         return float(val) if val.strip() else None
     except ValueError:
@@ -316,7 +334,12 @@ def _parse_float(val: str) -> float | None:
 
 
 def build_dataframe(portfolio: Portfolio) -> pd.DataFrame:
-    'Build a dataframe of positions and cash balances for rendering'
+    '''
+    Build a dataframe of positions and cash balances for rendering
+
+    Returns:
+        Dataframe of portfolio positions and cash balances
+    '''
     rows = [
         {
             'type': 'position',
