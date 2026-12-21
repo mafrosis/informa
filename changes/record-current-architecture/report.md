@@ -1,11 +1,11 @@
 # record-current-architecture — report
 
-**Last stage:** implement · **Next:** review · **State:** running
+**Last stage:** review · **Next:** archive · **State:** running
 **Updated:** 2026-12-22
 
 ## Where it stands
 
-propose ✓ · review-proposal Refine · implement 13/13 · review — · archive —
+propose ✓ · review-proposal Refine · implement 13/13 · review Approved with fixes applied · archive —
 
 ## Waiting on you
 
@@ -29,62 +29,24 @@ Nothing — the flow is running.
 - [implement] Final verification preserves the DEBUG publication qualifier and plugin-callback signature failures — over a simplified uniform account, because the write/read probe and named plugin callbacks demonstrated those distinctions
 - [implement] Review is scoped to the ten records and index rather than skipped — the production diff is empty and no guards were added, but existing tests pin only a subset of the documented behaviour
 
-## Latest stage: implement
+## Latest stage: review
 
-## Implementation Complete
+## Review 1 Complete: record-current-architecture
 
-**Change:** record-current-architecture
-**Progress:** 13/13 tasks complete ✓
+**Verdict:** Approved with fixes applied
+**Findings:** 1 (Documentation: 1; all other focus areas: 0)
+**Fixed in this commit:** 1 (route A — docs, gate green)
+**Tasks written:** 0 (route B — bugs and proposal-adherence defects)
+**Awaiting your decision:** 0 (route C — design, or the proposal itself)
+**Review-derived:** 0 of 1 (against work no proposal asked for; user-observable: 0)
+**Deferred:** 0 (structural cleanups; neither fixed nor tasked)
+**Grounding:** gate green, 115 tests; coverage gaps not declared; conditional typecheck skipped; guards mutated 0
+**Written:** review.md (Review 1) — 43 lines against design.md's 89
 
-### Completed This Session
+The Caddy binding in `0011` was corrected to the checked-in deployment and cited history. The two
+pre-existing unrelated working-tree paths were excluded and left untouched.
 
-- [x] `1.1` ADR `0003`: async Rocketry execution model
-- [x] `1.2` ADR `0004`: FastAPI plugin surfaces
-- [x] `1.3` ADR `0005`: dataclass state, files, and persistence
-- [x] `2.1` ADR `0006`: plugin discovery and lifecycle
-- [x] `2.2` ADR `0007`: CLI HTTP transport
-- [x] `2.3` ADR `0008`: alarms and telemetry
-- [x] `3.1` ADR `0009`: actual plugin authoring contract
-- [x] `3.2` ADR `0010`: configuration and secrets
-- [x] `3.3` ADR `0011`: deployment and network trust
-- [x] `3.4` ADR `0012`: vendored libraries and distribution
-- [x] `4.1` Shared terminology in the decisions index
-- [x] `4.2` Evidence, history, structure, and downstream-amendment verification
-- [x] `4.3` Full gate and final group checkpoint
-
-### Recommended Test Plan
-
-- Run `make lint`, `make check`, `make test`, and `git diff --check`.
-- Run the ADR structure/index audit and stale-citation searches in `test_plan.md`.
-- Recheck each ADR against its named code, configuration, deployment, host, and git-history evidence.
-- Confirm every behaviour `core-runtime-reliability` expects to amend has a precise standing-record statement.
-
-Test plan written to `test_plan.md`, staged with this session's last task-group commit.
-The `informa/` conditional typecheck gate was skipped: no Python changed. The full repository gate
-passed in every group, with 115 tests passing on the final run.
-
-### Review Recommendation
-
-**Review, scoped to the ten ADRs and decisions index against their named evidence**
-
-Conditions unmet: 1 of 4 — existing named tests do not pin every clause of the documented current
-behaviour. The other conditions hold: no production mechanism or guard was added, and the production
-diff is empty.
-
-| Signal | This session |
-|---|---|
-| Production lines changed | 0 — documentation only |
-| New mechanism, interface or module boundary | none |
-| Guards added, and mutation-proven red | 0 of 0 |
-| Behaviours promised, and pinned by a named test | not exhaustively pinned; code, configuration, history, and a direct probe cover the remainder |
-| Provenance of this session's work | proposal's What Changes |
-| Artifact volume | 1,057 lines across the ten ADRs and change artifacts, excluding the index |
-
-**What would change this:** any production-code delta or finding outside the ten records and their
-index would expand the review beyond the named surface.
-
-All tasks complete. Next: review — scoped to the ten ADRs and decisions index against their named
-evidence.
+Next: archive.
 
 ## Log
 
@@ -97,4 +59,5 @@ evidence.
 | 2026-12-22 | implement | runtime, surfaces, and state records; gate green | 4777197 |
 | 2026-12-22 | implement | lifecycle, CLI, and telemetry records; gate green | 3da096e |
 | 2026-12-22 | implement | authoring, configuration, deployment, and distribution records; gate green | 1fbcc28 |
-| 2026-12-22 | implement | terminology and verification; 13/13 tasks complete; scoped review recommended | (this commit) |
+| 2026-12-22 | implement | terminology and verification; 13/13 tasks complete; scoped review recommended | 89dd94e |
+| 2026-12-22 | review | Approved with fixes applied; one ADR deployment correction; gate green | (this commit) |

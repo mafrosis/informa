@@ -24,7 +24,7 @@ threat model or contemporary rationale for unauthenticated routes is recorded.
   no host `ports` entry.
 - Caddy is not a service in this compose file. Labels configure an external instance for
   `informa.mafro.net`, gzip/zstd encoding, reverse proxying to port 3000, and binding to
-  `172.16.2.2` and `tailscale/trevor-caddy`.
+  `172.16.2.2` and `tailscale/trevor`.
 - TLS uses the configured internal ACME directory `https://ca.mafro.net:4433/acme/acme/directory`
   and CA root `/root/step_ca.crt` on the Caddy side. The container also mounts the Step CA for its
   own outbound TLS verification.
