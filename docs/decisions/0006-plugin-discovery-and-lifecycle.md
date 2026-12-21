@@ -4,7 +4,15 @@ Date: 2026-12-22
 
 ## Status
 
-Accepted
+Accepted (amended)
+
+Amended by [0016](0016-isolate-plugin-load-and-lifecycle-failures.md): import failures of any kind
+are recorded per plugin instead of aborting discovery, a partially registered plugin is rolled
+back, and `plugin_list` reports the error.
+
+Also amended by [0015](0015-server-owned-durable-plugin-state.md): `InformaPlugin` no longer reads
+state during construction, so a corrupt state file can no longer abort the import path; a state
+error is confined to its plugin and reported by `plugin_list`.
 
 ## Context
 

@@ -5,17 +5,16 @@
 
 ## Where it stands
 
-propose ✓ · review-proposal Refine ✓ · implement 28/47 · review — · archive —
+propose ✓ · review-proposal Refine ✓ · implement 34/47 · review — · archive —
 
 ## Waiting on you
 
-Implementation is running; no input is required. Groups 1–5 are committed: the four contract
-records, the typecheck gate cleared, the plugin CLI signatures and slsk state commands fixed,
-thread execution with no working-directory dependence, and the CLI client/server contract —
-transport-only timeouts, `--local` replacing `LOCAL`, the `output`/`detail` error envelope,
-`ExecutionResult` with no duplicate alarm on interactive runs, CLI routes for every loaded plugin,
-and hardened admin commands. Records `0004`, `0007` and `0009` are amended. Group 6 makes plugin
-state durable.
+Implementation is running; no input is required. Groups 1–6 are committed: the four contract
+records, the typecheck gate cleared, plugin signatures and slsk commands fixed, thread execution,
+the CLI contract, and durable state — atomic writes, publication after persistence with bounded
+paho waits and `MQTT_HOST`, fail-closed state loading with `refresh_metadata`, and the per-plugin
+execution lock. Records `0003`–`0009` are amended. Group 7 isolates plugin loading and lifecycle
+failures.
 
 Two decisions stand as proposed, and reversing either changes one task group: the remote server
 stays the default when neither `--server` nor `INFORMA_SERVER` is given, and `run` stays a single
@@ -84,6 +83,11 @@ replacing `LOCAL`, `INFORMA_SERVER` server resolution, and admin 404/non-JSON ha
 `0004` and `0007` are amended, and the `CLI dispatch` terminology row now names `--local`.
 One deviation: Click's `expose_value=False` also removes the value from `ctx.params`, so `run`'s
 timeout is popped from the callback kwargs in `wrap_cli` rather than read from the context.
+Group 6 made state durable: atomic `write_state` (serialise, temp file, `os.replace`), MQTT
+published after persistence with bounded `connect_timeout`/`wait_for_publish` and `MQTT_HOST`,
+`load_state` raising `StateJsonDecodeError` for unreadable state instead of silently resetting,
+`refresh_metadata` for `admin list` and post-run fields, and a per-plugin execution lock raising
+`PluginAlreadyRunning`. Records `0005`, `0006` and `0008` are amended.
 
 The second proposal review follows below as the previous completed stage.
 
@@ -126,4 +130,5 @@ tool, so `tasks.md` is the sole record.
 | 2026-12-22 | implement | group 2: 131 mypy errors in 17 files cleared, no pins needed; 9/47 | fff661b |
 | 2026-12-22 | implement | group 3: four CLI signatures fixed, slsk state commands corrected, 0009 amended; 12/47 | 4588857 |
 | 2026-12-22 | implement | group 4: thread execution, cwd removal, slsk cache dir, kindle capture awaited; 0003/0005 amended; 18/47 | fa0f639 |
-| 2026-12-22 | implement | group 5: CLI client/server contract; 0004/0007 amended; 28/47 | (this commit) |
+| 2026-12-22 | implement | group 5: CLI client/server contract; 0004/0007 amended; 28/47 | 5d2acc5 |
+| 2026-12-22 | implement | group 6: durable state; 0005/0006/0008 amended; 34/47 | (this commit) |

@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import tempfile
+import threading
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
@@ -19,6 +20,7 @@ from informa.exceptions import (
     PluginAlreadyRunning,
     PluginDisabled,
     PluginRequiresConfigError,
+    StateJsonDecodeError,
 )
 from informa.lib import ConfigBase, PluginAdapter, StateBase
 from informa.lib.plugin import InformaPlugin
@@ -294,7 +296,7 @@ class TestPluginExecution:
 
                     mock_mqtt.assert_called_once()
 
-    def test_execute_plugin_no_mqtt_when_sync(self, test_plugin, temp_state_dir):
+    def test_execute_plugin_no_mqtt_at_debug_level(self, test_plugin, temp_state_dir):
         '''Test plugin doesn't publish to MQTT when the logger is at DEBUG level'''
 
         def main_func(state: StateBase) -> int:
@@ -332,6 +334,189 @@ class TestPluginExecution:
         assert seen['cwd'] == tmp_path
         assert (tmp_path / 'state' / 'informa.plugins.test_plugin.json').exists()
         assert not (tmp_path / 'state' / 'state').exists()
+
+
+class TestAtomicWriteState:
+    '''write_state replaces the destination atomically
+
+    Fails without the durable-state contract: the destination is truncated before serialisation
+    runs, so a failed write destroys the previous state.
+    '''
+
+    def test_failed_write_preserves_previous_state(self, test_plugin, temp_state_dir):
+        @dataclass
+        class UnserializableState(StateBase):
+            bad: object = None
+
+        state_file = Path(temp_state_dir) / 'informa.plugins.test_plugin.json'
+        original = '{"last_run": null, "last_count": 3}'
+        state_file.write_text(original)
+
+        with patch.object(test_plugin, 'state_cls', UnserializableState):
+            with pytest.raises(TypeError):
+                test_plugin.write_state(UnserializableState(bad=object()))
+
+        assert state_file.read_text() == original
+        assert not list(Path(temp_state_dir).glob('*.tmp'))
+
+    def test_write_replaces_destination(self, test_plugin, temp_state_dir):
+        state_file = Path(temp_state_dir) / 'informa.plugins.test_plugin.json'
+        state_file.write_text('old')
+
+        state = StateBase(last_run=datetime.datetime(2024, 1, 1, 0, 0, 0, tzinfo=ZoneInfo('Australia/Melbourne')), last_count=9)
+        test_plugin.write_state(state)
+
+        assert json.loads(state_file.read_text())['last_count'] == 9
+
+
+class TestInvalidState:
+    '''A state file that cannot be read is an error of its own plugin
+
+    Fails without the durable-state contract: invalid JSON silently initialises fresh state, and
+    schema errors escape as unrelated exceptions during construction.
+    '''
+
+    def test_invalid_json_raises_naming_plugin(self, test_plugin, temp_state_dir):
+        (Path(temp_state_dir) / 'informa.plugins.test_plugin.json').write_text('{not json')
+
+        with pytest.raises(StateJsonDecodeError, match='informa.plugins.test_plugin'):
+            test_plugin.load_state()
+
+    def test_schema_invalid_raises_naming_plugin(self, test_plugin, temp_state_dir):
+        (Path(temp_state_dir) / 'informa.plugins.test_plugin.json').write_text('{"last_run": 42}')
+
+        with pytest.raises(StateJsonDecodeError, match='informa.plugins.test_plugin'):
+            test_plugin.load_state()
+
+    def test_construction_ignores_state_error(self, temp_state_dir):
+        (Path(temp_state_dir) / 'informa.plugins.test_plugin.json').write_text('{"last_run": 42}')
+
+        plugin = InformaPlugin(plugin_module)
+
+        assert plugin.last_run is None
+        assert plugin.last_count is None
+
+    def test_refresh_metadata_reads_state(self, test_plugin, temp_state_dir):
+        state_file = Path(temp_state_dir) / 'informa.plugins.test_plugin.json'
+        state_file.write_text('{"last_run": "2024-01-01T00:00:00+11:00", "last_count": 4}')
+
+        test_plugin.refresh_metadata()
+
+        assert test_plugin.last_count == 4
+        assert test_plugin.last_run is not None
+
+    def test_refresh_metadata_raises_state_error(self, test_plugin, temp_state_dir):
+        (Path(temp_state_dir) / 'informa.plugins.test_plugin.json').write_text('{bad')
+
+        with pytest.raises(StateJsonDecodeError):
+            test_plugin.refresh_metadata()
+
+    def test_execute_refreshes_metadata(self, test_plugin, temp_state_dir):
+        def main_func(state: StateBase) -> int:
+            return 6
+
+        with patch.object(test_plugin, 'main_func', main_func):
+            with patch.object(test_plugin, 'config_cls', None):
+                test_plugin.execute()
+
+        assert test_plugin.last_count == 6
+        assert test_plugin.last_run is not None
+
+
+class TestConcurrentExecution:
+    '''A plugin runs at most once at a time
+
+    Fails without the per-plugin lock: two concurrent executions of one plugin overlap.
+    '''
+
+    def test_second_execute_refused_while_running(self, test_plugin, temp_state_dir):
+        started = threading.Event()
+        release = threading.Event()
+
+        def main_func(state: StateBase) -> int:
+            started.set()
+            release.wait(5)
+            return 1
+
+        with patch.object(test_plugin, 'main_func', main_func):
+            with patch.object(test_plugin, 'config_cls', None):
+                worker = threading.Thread(target=test_plugin.execute)
+                worker.start()
+                assert started.wait(5)
+
+                with pytest.raises(PluginAlreadyRunning, match='already running'):
+                    test_plugin.execute()
+
+                release.set()
+                worker.join(5)
+
+        assert not worker.is_alive()
+
+
+class TestMqttDurability:
+    '''MQTT publication is best-effort and bounded; state persists first
+
+    Fails without the durable-state contract: a refused or black-holed broker prevents the state
+    write or hangs the task.
+    '''
+
+    def test_refused_broker_does_not_prevent_state_write(self, test_plugin, temp_state_dir):
+        def main_func(state: StateBase) -> int:
+            return 2
+
+        test_plugin.logger = Mock()
+        test_plugin.logger.getEffectiveLevel.return_value = logging.INFO
+
+        with patch.object(test_plugin, 'main_func', main_func):
+            with patch.object(test_plugin, 'config_cls', None):
+                with patch('informa.lib.plugin.mqtt.Client') as mock_client:
+                    mock_client.return_value.connect.side_effect = ConnectionRefusedError('refused')
+                    test_plugin.execute()
+
+        assert (Path(temp_state_dir) / 'informa.plugins.test_plugin.json').exists()
+
+    def test_bounded_connect_and_publish(self, test_plugin, temp_state_dir):
+        def main_func(state: StateBase) -> int:
+            return 1
+
+        test_plugin.logger = Mock()
+        test_plugin.logger.getEffectiveLevel.return_value = logging.INFO
+
+        with patch.object(test_plugin, 'main_func', main_func):
+            with patch.object(test_plugin, 'config_cls', None):
+                with patch('informa.lib.plugin.mqtt.Client') as mock_client:
+                    mock_client.return_value.connect.return_value = 0
+                    info = Mock()
+                    mock_client.return_value.publish.return_value = info
+                    test_plugin.execute()
+
+        assert mock_client.return_value.connect_timeout == 5
+        waits = [c.kwargs['timeout'] for c in info.wait_for_publish.call_args_list]
+        assert waits == [5, 5]
+
+    def test_broker_host_from_env(self, test_plugin, temp_state_dir):
+        def main_func(state: StateBase) -> int:
+            return 1
+
+        test_plugin.logger = Mock()
+        test_plugin.logger.getEffectiveLevel.return_value = logging.INFO
+
+        with patch.dict(os.environ, {'MQTT_HOST': 'otherbroker'}):
+            with patch.object(test_plugin, 'main_func', main_func):
+                with patch.object(test_plugin, 'config_cls', None):
+                    with patch('informa.lib.plugin.mqtt.Client') as mock_client:
+                        mock_client.return_value.connect.return_value = 0
+                        mock_client.return_value.publish.return_value = Mock()
+                        test_plugin.execute()
+
+        assert mock_client.return_value.connect.call_args.args[0] == 'otherbroker'
+
+    def test_setup_mqtt_uses_env_host(self, test_plugin):
+        with patch.dict(os.environ, {'MQTT_HOST': 'otherbroker'}):
+            with patch('informa.lib.plugin.mqtt_publish.single') as mock_single:
+                test_plugin.setup_mqtt()
+
+        assert {c.kwargs['hostname'] for c in mock_single.call_args_list} == {'otherbroker'}
 
 
 class TestMqttSetup:

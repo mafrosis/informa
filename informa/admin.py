@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException
 
 from informa import app
-from informa.exceptions import PluginAlreadyDisabled, PluginAlreadyEnabled
+from informa.exceptions import AppError, PluginAlreadyDisabled, PluginAlreadyEnabled
 
 router = APIRouter(prefix='/admin')
 
@@ -12,11 +12,26 @@ def plugin_list():
     List all registered plugins
 
     Returns:
-        List of dicts describing each plugin and its tasks
+        List of dicts describing each plugin and its tasks; a plugin whose state cannot be
+        read carries an error and an error_kind of 'state'
     '''
     data = []
 
     for plugin_name, plugin in sorted(app.plugins.items()):
+        try:
+            plugin.refresh_metadata()
+        except AppError as e:
+            data.append({
+                'name': plugin_name,
+                'last_run': None,
+                'last_count': None,
+                'enabled': plugin.enabled,
+                'tasks': [],
+                'error': str(e),
+                'error_kind': 'state',
+            })
+            continue
+
         tasks = [
             f'{task.func.__name__}, {task.condition}'
             if isinstance(task.condition, str)

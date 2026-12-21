@@ -13,6 +13,12 @@ absolute paths instead. A relative `TEMPLATE_DIR` used from inside `main` conseq
 beneath the server's working directory, not the state directory. The serialisation and format
 descriptions above stand.
 
+Also amended by [0015](0015-server-owned-durable-plugin-state.md): the write is atomic (serialise,
+temporary file, `os.replace`), a state file that exists but cannot be decoded raises
+`StateJsonDecodeError` naming the plugin and file instead of silently initialising fresh state,
+and `last_run`/`last_count` are read on demand via `refresh_metadata` rather than eagerly at
+plugin construction.
+
 ## Context
 
 Plugin state and plugin configuration use dataclass-related base classes but different file formats

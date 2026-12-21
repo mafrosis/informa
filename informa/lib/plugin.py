@@ -7,7 +7,7 @@ import json
 import logging
 import os
 import pathlib
-import socket
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import cached_property
@@ -76,13 +76,10 @@ class InformaPlugin:
     last_run: datetime.datetime | None = None
     last_count: int | None = None
     commands: dict[str, click.core.Command] | None = None
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     def __post_init__(self):
-        'Load plugin state on startup to populate last_run, last_count'
-        if self.state_cls:
-            state = self.load_state()
-            self.last_run = state.last_run
-            self.last_count = state.last_count
+        'Dataclass initialisation hook; state is read on demand, never at construction'
 
     @property
     def name(self):
@@ -263,34 +260,60 @@ class InformaPlugin:
 
     def load_state(self) -> StateBase:
         '''
-        Load or initialise plugin state
+        Load plugin state, raising for a file that exists but cannot be decoded
 
         Returns:
-            An instance of the plugin's state class
+            An instance of the plugin's state class; missing files initialise empty state
 
         Raises:
-            StateJsonDecodeError: If the state JSON file is empty
+            StateJsonDecodeError: If the state file exists but is invalid JSON or does not match
+                the plugin's state schema
         '''
+        state_dir = pathlib.Path(os.environ.get('STATE_DIR', './state')).resolve()
+        state_path = state_dir / f'{self.name}.json'
+
         try:
-            state_dir = pathlib.Path(os.environ.get('STATE_DIR', './state')).resolve()
-
-            with open(state_dir / f'{self.name}.json', encoding='utf8') as f:
-                data = orjson.loads(f.read())
-                if not data:
-                    raise StateJsonDecodeError
-
-            # Inflate JSON into the State dataclass
-            state = self.state_cls.from_dict(data)
-            self.logger.debug('Loaded state for %s', self.name)
-
-        except (FileNotFoundError, orjson.JSONDecodeError):
+            with open(state_path, encoding='utf8') as f:
+                raw = f.read()
+        except FileNotFoundError:
             self.logger.debug('Empty state initialised for %s', self.name)
-            state = self.state_cls()
+            return cast('StateBase', self.state_cls())
 
+        decode_error: Exception | None = None
+        data: dict | list | None = None
+        try:
+            data = orjson.loads(raw)
+        except orjson.JSONDecodeError as e:
+            decode_error = e
+
+        if decode_error is None and not data:
+            decode_error = ValueError('state file is empty')
+
+        if decode_error is None:
+            try:
+                state = self.state_cls.from_dict(data)
+            except (TypeError, ValueError, KeyError, AttributeError) as e:
+                decode_error = e
+
+        if decode_error is not None:
+            raise StateJsonDecodeError(
+                f'{self.name} state file is invalid: {state_path} ({decode_error})'
+            ) from decode_error
+
+        self.logger.debug('Loaded state for %s', self.name)
         return cast('StateBase', state)
 
+    def refresh_metadata(self):
+        'Read last_run and last_count from state into the plugin\'s fields'
+        state = self.load_state()
+        self.last_run = state.last_run
+        self.last_count = state.last_count
+
     def write_state(self, state: StateBase):
-        'Persist plugin state to the filesystem'
+        '''
+        Persist plugin state to the filesystem, replacing the destination atomically; raises
+        TypeError for a type orjson cannot serialise
+        '''
 
         def default(obj):
             '''
@@ -311,8 +334,16 @@ class InformaPlugin:
         state_dir = pathlib.Path(os.environ.get('STATE_DIR', './state')).resolve()
         state_dir.mkdir(parents=True, exist_ok=True)
 
-        with open(state_dir / f'{self.name}.json', 'w', encoding='utf8') as f:
-            f.write(orjson.dumps(state, default=default).decode())
+        # Serialise before touching the destination, then replace it in one step
+        payload = orjson.dumps(state, default=default)
+        tmp_path = state_dir / f'{self.name}.json.tmp'
+        try:
+            with open(tmp_path, 'wb') as f:
+                f.write(payload)
+            os.replace(tmp_path, state_dir / f'{self.name}.json')
+        finally:
+            if tmp_path.exists():
+                tmp_path.unlink()
 
     def setup_mqtt(self):
         'Publish an autodiscovery message for a HA sensor'
@@ -324,7 +355,7 @@ class InformaPlugin:
                 'state_topic': f'informa/informa.plugins.{self.name}/last_run',
                 'device': {'identifiers': ['informa'], 'manufacturer': 'mafro'},
             }),
-            hostname='trevor',
+            hostname=os.environ.get('MQTT_HOST', 'trevor'),
             retain=True,
         )
 
@@ -336,7 +367,7 @@ class InformaPlugin:
                 'state_topic': f'informa/informa.plugins.{self.name}/last_count',
                 'device': {'identifiers': ['informa'], 'manufacturer': 'mafro'},
             }),
-            hostname='trevor',
+            hostname=os.environ.get('MQTT_HOST', 'trevor'),
             retain=True,
         )
 
@@ -352,7 +383,13 @@ class InformaPlugin:
 
         Returns:
             An ExecutionResult carrying the item count or the failure
+
+        Raises:
+            PluginAlreadyRunning: If the plugin is already executing
         '''
+        if not self._lock.acquire(blocking=False):
+            raise PluginAlreadyRunning(self.name)
+
         result = ExecutionResult()
 
         try:
@@ -387,6 +424,8 @@ class InformaPlugin:
             self.write_state(state)
             self.logger.debug('Plugin returned %s. State persisted.', ret)
             result.count = ret
+            self.last_run = state.last_run
+            self.last_count = ret
 
         except AppError as e:
             if alarm:
@@ -400,6 +439,8 @@ class InformaPlugin:
             if alarm:
                 raise_alarm(self.logger, f'Unhandled exception {e.__class__.__name__}', e)
             result.error = e
+        finally:
+            self._lock.release()
 
         return result
 
@@ -449,17 +490,31 @@ class InformaPlugin:
 
 
 def publish_plugin_run_to_mqtt(plugin_name: str, state: StateBase):
-    'Write plugin\'s output to a MQTT topic'
+    '''
+    Write plugin's output to MQTT topics, best-effort with bounded waits
+
+    Args:
+        plugin_name: Fully qualified plugin name
+        state: Plugin state with last_run and last_count set
+    '''
+    broker_host = os.environ.get('MQTT_HOST', 'trevor')
     client = mqtt.Client(CallbackAPIVersion.VERSION2)
+    client.connect_timeout = 5
 
     try:
-        client.connect('trevor', 1883)
-    except socket.gaierror:
-        # Broker hostname is only resolvable on the home LAN
-        logger.warning('Unable to connect to MQTT broker')
-        return
-
-    client.publish(
-        f'informa/{plugin_name}/last_run', cast('datetime.datetime', state.last_run).isoformat(), retain=True
-    )
-    client.publish(f'informa/{plugin_name}/last_count', state.last_count, retain=True)
+        client.connect(broker_host, 1883)
+        client.loop_start()
+        infos = [
+            client.publish(
+                f'informa/{plugin_name}/last_run', cast('datetime.datetime', state.last_run).isoformat(), retain=True
+            ),
+            client.publish(f'informa/{plugin_name}/last_count', state.last_count, retain=True),
+        ]
+        for info in infos:
+            info.wait_for_publish(timeout=5)
+    except (OSError, RuntimeError) as e:
+        logger.warning('Unable to publish to MQTT broker: %s', e)
+    finally:
+        with contextlib.suppress(Exception):
+            client.loop_stop()
+            client.disconnect()

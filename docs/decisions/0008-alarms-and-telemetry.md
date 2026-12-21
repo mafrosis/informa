@@ -4,7 +4,15 @@ Date: 2026-12-22
 
 ## Status
 
-Accepted
+Accepted (amended)
+
+Amended by [0015](0015-server-owned-durable-plugin-state.md): publication now happens after the
+state write and is best-effort with bounded waits (paho `connect_timeout` and
+`wait_for_publish(timeout=...)` with the network loop managed explicitly); any connection or
+publication failure is logged and the state write still occurs, so retained MQTT can no longer be
+newer than disk because a publish failure skipped persistence. The broker host is read from
+`MQTT_HOST` (default `trevor`) in both publication paths. The test named below as misnamed has
+been renamed to `test_execute_plugin_no_mqtt_at_debug_level`.
 
 ## Context
 

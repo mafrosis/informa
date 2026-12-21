@@ -53,9 +53,9 @@ moment.
 | [0003](0003-async-plugin-model-on-rocketry.md) | Async plugin model on Rocketry | Accepted (amended) |
 | [0004](0004-fastapi-as-plugin-surface.md) | FastAPI as a plugin surface | Accepted (amended) |
 | [0005](0005-plugin-state-as-dataclasses-and-json.md) | Plugin state as dataclasses and JSON | Accepted (amended) |
-| [0006](0006-plugin-discovery-and-lifecycle.md) | Plugin discovery and lifecycle | Accepted |
+| [0006](0006-plugin-discovery-and-lifecycle.md) | Plugin discovery and lifecycle | Accepted (amended) |
 | [0007](0007-cli-as-http-client-of-the-server.md) | CLI as an HTTP client of the server | Accepted (amended) |
-| [0008](0008-alarms-and-telemetry.md) | Alarms and telemetry | Accepted |
+| [0008](0008-alarms-and-telemetry.md) | Alarms and telemetry | Accepted (amended) |
 | [0009](0009-plugin-authoring-contract.md) | Plugin authoring contract | Accepted (amended) |
 | [0010](0010-configuration-and-secrets.md) | Configuration and secrets | Accepted |
 | [0011](0011-deployment-and-network-trust-model.md) | Deployment and network trust model | Accepted |
