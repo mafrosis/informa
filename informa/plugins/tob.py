@@ -112,7 +112,12 @@ def main(state: State) -> int:
 
 
 def check_for_email(query: str | None = None) -> Order | None:
-    'Fetch theotherbordeaux emails from the wines label'
+    '''
+    Fetch theotherbordeaux emails from the wines label
+
+    Returns:
+        The latest Order parsed from email, or None if no email found
+    '''
     try:
         gmail = Gmail(
             credentials=Credentials.from_service_account_file(
@@ -147,7 +152,16 @@ def check_for_email(query: str | None = None) -> Order | None:
 
 
 def parse_email(html: str) -> Order:
-    'Parse the email for the order details'
+    '''
+    Parse the email for the order details
+
+    Returns:
+        The parsed Order
+
+    Raises:
+        NoExtractionError: If the order total cannot be extracted from the email
+        IndexError: If the email structure is unexpected
+    '''
     soup = bs4.BeautifulSoup(html, 'html.parser')
 
     order = None
@@ -242,9 +256,12 @@ def extract_wines(item_url: str, order_line: OrderLine | None = None) -> list[Wi
 
     Params:
         item_url:  Product page URL
+
     Returns:
         List of Wine objects
-        Pack price
+
+    Raises:
+        NoExtractionError: If the product price or description cannot be extracted
     '''
     resp = requests.get(
         item_url,
