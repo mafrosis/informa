@@ -71,7 +71,7 @@ def main(state: State, config: Config) -> int:
     total = 0
 
     try:
-        num_albums = int(os.environ.get('SLSKD_NUM_ALBUMS', 1))
+        num_albums = int(os.environ.get('SLSKD_NUM_ALBUMS', '1'))
     except ValueError:
         num_albums = 2
 
@@ -127,6 +127,9 @@ def slskd_ca_context(func):
     '''
     Decorator which temporarily sets REQUESTS_CA_BUNDLE from CA_CERT environment variable.
     Restores original environment setting on exit.
+
+    Returns:
+        The wrapped function
     '''
 
     @functools.wraps(func)
@@ -157,8 +160,10 @@ def slskd_ca_context(func):
 @slskd_ca_context
 def fetch_user_file_listing(user: User) -> pl.DataFrame | None:
     '''
-    Fetch and process user's file listing from Soulseek using slskd API.
-    Returns a DataFrame with individual audio files as rows.
+    Fetch and process user's file listing from Soulseek using slskd API
+
+    Returns:
+        DataFrame with individual audio files as rows, or None if not cached
     '''
     now_au = datetime.datetime.now(pytz.timezone('Australia/Melbourne'))
 
@@ -301,6 +306,9 @@ def remove_completed(plugin: InformaPlugin, user: str, album: str):
     \b
     USER   slsk username
     ALBUM  album name (exact match) to remove
+
+    Raises:
+        ClickException: If the user, user's completed list, or album is not found
     '''
     state = plugin.load_state()
 
@@ -335,6 +343,9 @@ def rename_user(plugin: InformaPlugin, old_username: str, new_username: str):
     \b
     OLD_USERNAME  current username in state
     NEW_USERNAME  replacement username
+
+    Raises:
+        ClickException: If the old user is not found, or the new name already exists
     '''
     state = plugin.load_state()
 
@@ -371,6 +382,9 @@ def rename_user_pattern(plugin: InformaPlugin, username: str, old_pattern: str, 
     USERNAME     slsk username
     OLD_PATTERN  current pattern with completed albums
     NEW_PATTERN  replacement pattern
+
+    Raises:
+        ClickException: If the user has no completed albums, or the pattern is invalid
     '''
     state = plugin.load_state()
     if username not in state.completed or not state.completed[username]:
@@ -413,6 +427,9 @@ def delete_cache(plugin: InformaPlugin, username: str):
 
     \b
     USERNAME  slsk username
+
+    Raises:
+        ClickException: If the user is unknown, or no cached file exists
     '''
     state = plugin.load_state()
     if username not in state.users:
@@ -449,6 +466,9 @@ def verify_completed(plugin: InformaPlugin, username: str, pattern: str, directo
     USERNAME   slsk username
     PATTERN    album search pattern
     DIRECTORY  directory containing downloaded albums
+
+    Raises:
+        ClickException: If the user is unknown
     '''
     state = plugin.load_state()
 

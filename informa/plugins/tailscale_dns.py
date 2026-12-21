@@ -31,7 +31,12 @@ def run(plugin):
 
 
 def main(state: State) -> int:
-    'Main processing logic to update DNS records for Linux machines'
+    '''
+    Main processing logic to update DNS records for Linux machines
+
+    Returns:
+        Number of DNS records updated
+    '''
     devices = fetch_tailscale_devices()
     if not devices:
         return 0
@@ -48,7 +53,12 @@ def main(state: State) -> int:
 
 
 def fetch_tailscale_devices() -> list[Device] | None:
-    'Fetch devices from Tailscale API'
+    '''
+    Fetch devices from Tailscale API
+
+    Returns:
+        List of linux Device objects with an ipv4 address, or None if the request failed
+    '''
     tailscale_api_key = os.getenv('TAILSCALE_API_KEY')
     if not tailscale_api_key:
         logger.error('TAILSCALE_API_KEY environment variable is not set')
@@ -78,7 +88,12 @@ def fetch_tailscale_devices() -> list[Device] | None:
 
 
 def update_dns_record(hostname: str, ip: str) -> bool:
-    'Update DNS record via Gandi API'
+    '''
+    Update DNS record via Gandi API
+
+    Returns:
+        True if the DNS record was updated, otherwise False
+    '''
     gandi_api_key = os.getenv('GANDI_API_KEY')
     if not gandi_api_key:
         logger.error('GANDI_API_KEY environment variable is not set')

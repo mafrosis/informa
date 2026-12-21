@@ -31,6 +31,9 @@ def run(plugin):
 def main(state: State) -> int:
     '''
     Trigger downloads from MEGA via SSH to jorg
+
+    Returns:
+        Number of files downloaded, or 0 on failure
     '''
     client = paramiko.client.SSHClient()
     client.set_missing_host_key_policy(paramiko.AutoAddPolicy())  # noqa: S507
