@@ -70,7 +70,12 @@ class Config(ConfigBase):
 
 
 def fetch_f1_calendar(plugin: InformaPlugin) -> dict[str, datetime.datetime] | None:
-    'Fetch current F1 calendar'
+    '''
+    Fetch current F1 calendar
+
+    Returns:
+        Dict of race names to calendar dates, or None if credentials are missing
+    '''
     gsuite_creds = os.environ.get('GSUITE_OAUTH_CREDS')
     if not gsuite_creds:
         logger.error('No Google service account credentials')
@@ -121,6 +126,9 @@ def run(plugin):
 def main(state: State, config: Config) -> int:
     '''
     Check for new F1 torrents and add to rtorrent
+
+    Returns:
+        1 if torrents were added, otherwise 0
     '''
     try:
         if check_thepiratebay(config.current_season, state):
@@ -134,7 +142,7 @@ def main(state: State, config: Config) -> int:
 
 
 @app.task('every 5 minute')
-def set_torrent_file_priorities(plugin):
+def set_torrent_file_priorities(plugin):  # noqa: ARG001
     '''
     Set priority high on the 02.Race.Session or 02.Qualifying.Session torrent parts
     '''
@@ -181,6 +189,9 @@ def add_torrents(plugin):
 def add_magnet_to_rtorrent(races: dict[str, Download]) -> bool:
     '''
     Add magnets directly to rtorrent via RPC
+
+    Returns:
+        True if any torrent was added, otherwise False
     '''
     torrent_added = False
 
@@ -222,6 +233,12 @@ def add_magnet_to_rtorrent(races: dict[str, Download]) -> bool:
 def check_thepiratebay(current_season: int, state: State) -> bool:
     '''
     Query thepiratebay for smcgill1969 torrents
+
+    Returns:
+        True if new torrents were found, otherwise False
+
+    Raises:
+        FailedFetchingTorrents: If the apibay query fails
     '''
     try:
         sess = requests.Session()
@@ -291,7 +308,12 @@ def check_torrentgalaxy(current_season: int, state: State) -> bool:
 
 
 def save_magnet_as_download(state: State, title: str, magnet: str) -> bool:
-    'Add title/magnet as Download object to state'
+    '''
+    Add title/magnet as Download object to state
+
+    Returns:
+        True if the download was added, otherwise False
+    '''
     # Race / Qualifying / Sprint etc
     if 'Sprint' in title:
         session_type = 'sq' if 'Qualifying' in title else 'sr'
@@ -403,6 +425,12 @@ class SCGIServerProxy(xmlrpc.client.ServerProxy):
         '''
         A workaround to get special attributes on the ServerProxy
         without interfering with the magic __getattr__
+
+        Returns:
+            The requested special attribute (close or transport)
+
+        Raises:
+            AttributeError: If the attribute is not found
         '''
         if attr == 'close':
             return self.__close
@@ -487,6 +515,9 @@ class RTorrent:
 
         Params:
             magnet_url (str):   duh
+
+        Raises:
+            RtorrentError: If the magnet cannot be added
         '''
         try:
             self.server.load.start_verbose('', magnet_url)
@@ -503,6 +534,9 @@ class RTorrent:
         Params:
             hash_id (str):      download hash_id
             tag_name (str):     tag text
+
+        Raises:
+            RtorrentError: If the tag cannot be set
         '''
         try:
             self.server.d.custom1.set(hash_id, tag_name)
@@ -520,6 +554,9 @@ class RTorrent:
             hash_id (str):     download hash_id
             file_index (int):  position in download.files[] from get_torrents()
             priority (int):    0: skip, 1: normal, 2: high
+
+        Raises:
+            RtorrentError: If the priority cannot be set
         '''
         try:
             self.server.f.priority.set(f'{hash_id}:f{file_index}', priority)
@@ -536,8 +573,12 @@ class RTorrent:
         Params:
             hash_id (str):     download hash_id
             file_index (int):  position in download.files[] from get_torrents()
+
         Returns:
             priority (int):    0: skip, 1: normal, 2: high
+
+        Raises:
+            RtorrentError: If the priority cannot be loaded
         '''
         try:
             return self.server.f.priority(f'{hash_id}:f{file_index}')

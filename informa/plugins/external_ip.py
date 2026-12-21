@@ -28,7 +28,12 @@ def run(plugin):
 
 
 def main(state: State) -> int:
-    'Fetch the current external IP and update the ca.mafro.net DNS record if it changed'
+    '''
+    Fetch the current external IP and update the ca.mafro.net DNS record if it changed
+
+    Returns:
+        1 if the DNS record was updated, otherwise 0
+    '''
     external_ip = fetch_external_ip()
     if not external_ip:
         return 0
@@ -46,7 +51,12 @@ def main(state: State) -> int:
 
 
 def fetch_external_ip() -> str | None:
-    'Fetch the current external IP address from ipify'
+    '''
+    Fetch the current external IP address from ipify
+
+    Returns:
+        The external IP address, or None if the request failed
+    '''
     try:
         resp = requests.get(IPIFY_URL, timeout=10)
         resp.raise_for_status()
@@ -60,7 +70,12 @@ def fetch_external_ip() -> str | None:
 
 
 def update_dns_record(ip: str) -> bool:
-    'Update the ca.mafro.net A record via the Gandi API'
+    '''
+    Update the ca.mafro.net A record via the Gandi API
+
+    Returns:
+        True if the DNS record was updated, otherwise False
+    '''
     gandi_api_key = os.getenv('GANDI_API_KEY')
     if not gandi_api_key:
         logger.error('GANDI_API_KEY environment variable is not set')

@@ -99,7 +99,15 @@ def main(state: State, config: Config):
 
 
 def get_last_alert(product: Product, history: list[History]) -> tuple[History, int]:
-    'Lookup most recent alert for this product'
+    '''
+    Lookup most recent alert for this product
+
+    Returns:
+        Tuple of the most recent alert history item, and its index in the history
+
+    Raises:
+        ProductNeverAlerted: If the product has never been alerted
+    '''
     for i, history_item in enumerate(reversed(history)):
         if history_item.product == product and history_item.alerted:
             return history_item, i
@@ -109,9 +117,7 @@ def get_last_alert(product: Product, history: list[History]) -> tuple[History, i
 def add_to_history(history: list[History], new_history: History):
     'Add query result to product history'
     # Remove history over 13 months old
-    for i, history_item in enumerate(history):
-        if history_item.ts > now_aest() + datetime.timedelta(days=400):
-            del history[i]
+    history[:] = [history_item for history_item in history if history_item.ts <= now_aest() + datetime.timedelta(days=400)]
 
     history.append(new_history)
 
@@ -123,8 +129,12 @@ def query_product(sess, product: Product) -> decimal.Decimal:
     Params:
         sess:     Requests session
         product:  Product to query for
+
     Returns:
-        Return the current price
+        The current price
+
+    Raises:
+        FailedProductQuery: If the product cannot be queried or parsed
     '''
     try:
         # Fetch single product from Dan's API
