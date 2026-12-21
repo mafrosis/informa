@@ -16,9 +16,10 @@ the presence of a `LOCAL` environment variable.
 
 `Informa.init` imports every plugin while `informa.cli` is being imported and tolerates only
 `ModuleNotFoundError`. `InformaPlugin.__post_init__` reads the plugin's state file at that moment,
-so an unreadable state file also fails the import. `disable_plugin` removes routes by prefix while
-iterating the route list. `execute` publishes to MQTT before `write_state`, and catches every
-exception without reporting an outcome to a caller.
+so an unreadable state file also fails the import. `disable_plugin` removes routes by path prefix,
+which can match another plugin's router, and leaves CLI routes behind so that re-enabling
+duplicates them. `execute` publishes to MQTT before `write_state`, and catches every exception
+without reporting an outcome to a caller.
 
 ## Goals / Non-Goals
 
@@ -65,10 +66,17 @@ rewriting the CLI transport (it stays an HTTP POST of the command's parameters p
    `cli_handler` maps `click.ClickException` to 400, `AppError` to 422, `PluginAlreadyRunning` and
    `run` on a disabled plugin to 409, and anything else to 500 with the exception message in the
    response body and the traceback in the server log. Output already printed is returned with the
-   error. The client exits 1 with `Error: <message>`.
+   error. `PluginAlreadyRunning` and the disabled-plugin case are matched before the generic
+   `AppError` rule, or they would be reported as 422. The client exits 1 with `Error: <message>`,
+   and a 2xx response that is not the expected JSON is an error rather than a silent success — today
+   a nonempty invalid response is swallowed. The same 404-with-a-message rule applies to
+   `plugin_enable` and `plugin_disable` when they name a plugin the server does not know, which
+   currently raises `KeyError`.
 8. **CLI routes are a property of a loaded plugin, not of an enabled one.** They are registered once
-   at server start for every plugin; enabling and disabling touch only the plugin's API router and
-   its Rocketry tasks. `run` is the one command refused on a disabled plugin. *Alternative
+   by a new `Informa.register_cli_routes`, called from `informa.main.start` for every loaded plugin;
+   keeping registration in its own method lets the route tests run without serving uvicorn or
+   Rocketry. Enabling and disabling touch only the plugin's API router and its Rocketry tasks. `run`
+   is the one command refused on a disabled plugin. *Alternative
    rejected*: refusing every command on a disabled plugin — inspecting a plugin's state is exactly
    what a user wants to do before deciding to enable it.
 9. **`execute` returns an outcome instead of only alarming.** It returns a result carrying the item
@@ -76,11 +84,16 @@ rewriting the CLI transport (it stays an HTTP POST of the command's parameters p
    the caller and does not also send an alarm email, because the user is watching the terminal.
 10. **State is written before telemetry, and atomically.** `write_state` writes a temporary file in
     the state directory and replaces the target with `os.replace`; MQTT publication follows and is
-    best-effort, with the broker host read from `MQTT_HOST` (default `trevor`).
+    best-effort, with the broker host read from `MQTT_HOST` (default `trevor`) and a bounded connect
+    and publish wait, since only DNS failure is caught today and a black-holed broker could otherwise
+    hang the task.
 11. **An unreadable state file is an error of its own plugin.** `load_state` raises
     `StateJsonDecodeError` naming the plugin and file; `InformaPlugin` no longer reads state at
-    construction, and `admin list` reports the plugin as having invalid state. No automatic reset:
-    discarding state would re-send alerts and re-download, so repair is a documented manual step.
+    construction, and `admin list` reports the plugin as having invalid state. This removes two
+    behaviours the records distinguish: a JSON *syntax* error currently initialises fresh state
+    silently, and a schema or I/O error currently propagates during plugin construction. Both become
+    one reported error confined to the plugin. No automatic reset: discarding state would re-send
+    alerts and re-download, so repair is a documented manual step.
 12. **Import failures are collected, not fatal.** `Informa.init` records any exception raised by a
     plugin's import against the plugin's name and continues; `admin list` shows those plugins with
     their error. A plugin command whose underlying callback does not take the plugin object as its
@@ -101,31 +114,35 @@ rewriting the CLI transport (it stays an HTTP POST of the command's parameters p
 
 **Record obligations**: decisions 1–4, 5–9, 10–11 and 12–13 each constrain changes nobody has
 proposed yet and each rejects an alternative the code cannot show, so each is recorded rather than
-left here: decision 1–4 in the record 'Run plugins off the API event loop', 5–9 in 'Define the CLI
-client/server contract', 10–11 in 'Server-owned, durable plugin state' and 12–13 in 'Isolate plugin
-load and lifecycle failures'. These four are numbered at write time, after the standing set, so
-adding a standing record does not renumber them.
+left here: decision 1–4 in record `0013` (run plugins off the API event loop), 5–9 in `0014` (the
+CLI client/server contract), 10–11 in `0015` (server-owned, durable plugin state) and 12–13 in
+`0016` (isolating plugin load and lifecycle failures).
 
-The standing architecture these decisions change is recorded by `record-current-architecture`,
-which lands first: `0003` the execution model, `0004` the HTTP surface, `0005` state and files,
-`0006` discovery and lifecycle, `0007` the CLI transport, `0008` alarms and telemetry. It also
-records the authoring contract (`0009`), configuration (`0010`), deployment (`0011`) and
-distribution (`0012`); of those only `0009` is contradicted here. This change
-therefore owes **amendments**, not just new records:
+The standing architecture these decisions change is recorded in `docs/decisions/`, written and
+archived by `record-current-architecture`: `0003` the execution model, `0004` the HTTP surface,
+`0005` state and files, `0006` discovery and lifecycle, `0007` the CLI transport, `0008` alarms and
+telemetry, `0009` the authoring contract, `0010` configuration, `0011` deployment and `0012`
+distribution. Every one was read against this design. This change therefore owes **amendments**, not
+just new records:
 
-- `0003` and `0005`, amended in task group 4 — task code no longer runs on the shared event loop,
-  and `execute` no longer changes the working directory; 'Run plugins off the API event loop' is the amending record.
-- `0007`, amended in group 5 — the `LOCAL` switch, the timeouts and the error semantics are
-  replaced; 'Define the CLI client/server contract' amends it.
-- `0005` and `0008`, amended in group 6 — the state write is atomic and precedes MQTT publication,
-  which is no longer hardcoded to one broker; 'Server-owned, durable plugin state' amends them. `0005`'s statements about the
-  on-disk format stand, so only the file-handling sentences are amended.
-- `0006` and `0009`, amended in group 7 — an import failure is no longer fatal to the CLI, routes
-  are tracked and removed by identity, and `run` and `last-run` are no longer added to plugins
-  without `main`; 'Isolate plugin load and lifecycle failures' amends them.
+- `0009`, amended in group 3 — the four commands whose signatures are corrected no longer stand
+  without the plugin parameter, and the record's list omits `kindle_gcal.capture_`; `0016` amends it.
+- `0003` and `0005`, amended in group 4 — task code no longer runs on the shared event loop, and
+  `execute` no longer changes the working directory; `0013` amends them.
+- `0004` and `0007`, amended in group 5 — a disabled plugin no longer lacks CLI routes, and the
+  `LOCAL` switch, timeouts and error semantics are replaced; `0014` amends them. The `CLI dispatch`
+  row of the terminology table is updated in the same group.
+- `0005`, `0006` and `0008`, amended in group 6 — the silent reset on invalid JSON and the eager
+  state load at construction are gone, the state write is atomic and precedes MQTT publication, and
+  the broker is no longer hardcoded; `0015` amends them. `0005`'s statements about the on-disk
+  format stand, so only the file-handling sentences are amended.
+- `0004`, `0006` and `0009`, amended in group 7 — an import failure is no longer fatal to the CLI,
+  routes are tracked and removed by identity, and `run` and `last-run` are no longer added to
+  plugins without `main`; `0016` amends them.
 
-`0004` is cited but not amended: a plugin may still expose any combination of surfaces, and one
-application still hosts them.
+`0010`, `0011` and `0012` are read and not contradicted: the new `INFORMA_SERVER` and `MQTT_HOST`
+variables are additions to the environment-based configuration the records describe, not changes to
+it, and the deployment and distribution models are untouched.
 
 Decision 14 is local to this change: how its own gate is cleared constrains no later change.
 
@@ -143,9 +160,17 @@ checked mechanically.
 
 ## Risks / Trade-offs
 
-- [This change's records cite a baseline that does not exist until `record-current-architecture`
-  lands] → that change is the precondition in `proposal.md`; each contract record names the standing
-  record it changes, and each behavioural group carries the amendment task.
+- [The baseline records were written after this plan, and the code has had a lint pass since] → the
+  whole design was re-read against `0003`–`0012` at proposal review; the amendment matrix above is
+  the result, and it includes `0004`, which an earlier draft wrongly said needed no amendment.
+- [Existing tests pin the behaviour being changed] → the groups name them:
+  `TestInformaInit.test_rocketry_config` in group 4, `test_execute_plugin_returns_none` in group 5,
+  `test_execute_plugin_no_mqtt_when_sync` and the fixtures patching `__post_init__` in group 6, and
+  the `LOCAL`-based `runner` fixture and `test_server_option` in group 5.
+- [CLI commands that mutate state directly (`slsk.remove_completed`, `dans.delete`) are not
+  serialised with `execute`] → out of scope here: decision 4 covers concurrent *executions* of a
+  plugin. The limitation is recorded rather than fixed, and belongs with the state work in
+  `plugin-bugfixes` if it proves to matter.
 - [Annotation fixes drift into behaviour changes] → task group 2 is limited to annotations and
   narrowing, is committed on its own with `make test` unchanged, and records its baseline error
   count in the commit message.

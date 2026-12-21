@@ -1,8 +1,5 @@
 # core-runtime-reliability
 
-**Precondition:** `record-current-architecture` lands first. It writes the standing records
-describing the system as it is, which this change's records cite and amend.
-
 ## Why
 
 A review of the core on 2026-12-19 found that the runtime is unreliable in ways every plugin
@@ -37,22 +34,26 @@ in, so the contracts behind the fixes are recorded first and the core is repaire
   - `run` reports what happened (`Ran <plugin>: N items` or the error) instead of always exiting 0
     silently.
 - **Durable, server-owned plugin state.** State files are written atomically, before any MQTT
-  publication, and an MQTT failure is logged rather than raised. The MQTT broker host comes from
-  `MQTT_HOST` (default unchanged). A corrupt state file disables only its own plugin, with an error
-  naming the file. A plugin runs at most once at a time, whether started by the schedule or the CLI.
+  publication, and an MQTT failure is logged rather than raised, with a bounded wait so a
+  black-holed broker cannot hang the task. The MQTT broker host comes from `MQTT_HOST` (default
+  unchanged). A state file that cannot be read or parsed disables only its own plugin, with an error
+  naming the file — today a JSON syntax error silently initialises fresh state, which re-sends
+  alerts and re-downloads; that silent reset is removed. A plugin runs at most once at a time,
+  whether started by the schedule or the CLI.
 - **Plugin loading and lifecycle isolation.** A plugin that fails to import is reported by
   `admin list` and no longer prevents the rest of the CLI or server from loading. Disabling a plugin
   removes exactly the routes enabling it added; re-enabling leaves no duplicates. `run` and
   `last-run` are added only to plugins that define `main`, and a CLI command whose first parameter
   is not the plugin object is dropped with a logged error instead of failing at invocation.
 - **The plugin contract violations the new checks expose are fixed**: `dans.stats`,
-  `tob.parse` and `f1torrents.get_torrents` take the plugin object, and the two `slsk` commands
-  that corrupt or mis-read state (`rename_user_pattern`, `remove_completed`) are corrected.
-- Four decision records are written for the contracts above, numbered after the standing set at
-  write time and referred to by title until then, each citing the record of the standing
-  architecture it changes, and accepted once their tests pass. The standing records
-  this change contradicts — `0003`, `0005`, `0006`, `0007`, `0008` and `0009` — are marked
-  `Accepted (amended)` in the task group whose work contradicts them.
+  `tob.parse`, `f1torrents.get_torrents` and `kindle_gcal.capture_` take the plugin object, and the
+  two `slsk` commands that corrupt or mis-read state (`rename_user_pattern`, `remove_completed`)
+  are corrected.
+- Four decision records, `0013`–`0016`, are written for the contracts above, each citing the record
+  of the standing architecture it changes, and accepted once their tests pass. The standing records
+  this change contradicts — `0003`, `0004`, `0005`, `0006`, `0007`, `0008` and `0009` — are marked
+  `Accepted (amended)` in the task group whose work contradicts them, and the `CLI dispatch` row of
+  the terminology table is updated when `LOCAL` is removed.
 
 ## Impact
 
@@ -69,7 +70,8 @@ in, so the contracts behind the fixes are recorded first and the core is repaire
 - Operational: the server and the CLI must be upgraded together, because the CLI's error handling
   depends on the server's response codes; an older CLI against the new server keeps working but
   shows the old bare error text. `INFORMA_SERVER=http://127.0.0.1:3000` replaces the `LOCAL`
-  workaround for talking to a local server.
+  workaround for talking to a local server. The `uv tool` CLI install is a snapshot and must be
+  reinstalled to pick up the new options.
 - Deliberately out of scope, for a follow-up change (`plugin-bugfixes`): the remaining plugin
   defects from the same review — `dans` history pruning and alert carry-over between products, the
   `tob` empty-history and failed-extraction handling, the `mp3` artwork response and album-name
@@ -78,6 +80,6 @@ in, so the contracts behind the fixes are recorded first and the core is repaire
 - Also out of scope: authentication for the admin and CLI-over-HTTP endpoints, a persistent volume
   for the persisted enable/disable config in `docker-compose.yml`, and a background-job model for
   long-running `run`.
-- Also out of scope: recording the architecture as it stands, which is
-  `record-current-architecture` and lands first; and changing which plugin model is primary. Making
-  FastAPI the primary model, or replacing Rocketry, would be a new decision and its own record.
+- Also out of scope: recording the architecture as it stands, done and archived as
+  `record-current-architecture`; and changing which plugin model is primary. Making FastAPI the
+  primary model, or replacing Rocketry, would be a new decision and its own record.

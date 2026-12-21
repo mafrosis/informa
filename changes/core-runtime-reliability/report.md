@@ -1,22 +1,21 @@
 # core-runtime-reliability — report
 
-**Last stage:** update · **Next:** review-proposal · **State:** stopped: parked
+**Last stage:** review-proposal · **Next:** implement · **State:** stopped: bound
 **Updated:** 2026-12-20
 
 ## Where it stands
 
-propose ✓ · review-proposal — · implement — · review — · archive —
+propose ✓ · review-proposal Refine ✓ · implement — · review — · archive —
 
 ## Waiting on you
 
-The run is stopped at your request. Run `/wf-review-proposal` to continue.
+Nothing blocks the work. The precondition cleared when `record-current-architecture` was archived
+on 2026-12-22, and proposal review is complete with verdict **Refine**. Run `/wf-implement` to
+start at task group 1. Paused here as with the earlier stages.
 
-- **Parked behind `record-current-architecture`.** That change writes the standing records, which
-  this change's records cite and amend. Work on that change first; this one's review can still be
-  read now, but its implementation waits.
-- Two decisions are worth a look, because reversing either changes one task group: the remote server
-  stays the default when neither `--server` nor `INFORMA_SERVER` is given, and `run` stays a single
-  synchronous request with a 600-second default timeout rather than a polled job.
+Two decisions stand as proposed, and reversing either changes one task group: the remote server
+stays the default when neither `--server` nor `INFORMA_SERVER` is given, and `run` stays a single
+synchronous request with a 600-second default timeout rather than a polled job.
 
 ## Decisions and trade-offs
 
@@ -41,20 +40,31 @@ The run is stopped at your request. Run `/wf-review-proposal` to continue.
 - [update] Recording the standing architecture is split out into `record-current-architecture`, which lands first and writes six records (`0003`–`0008`: execution model, HTTP surface, state and files, lifecycle, CLI transport, telemetry) — over keeping them in this change, at the owner's suggestion, so the baseline is reviewed on its own and this change's records cite and amend it; groups 4–7 each carry an amendment task for the standing records they contradict
 - [update] The four contract records are referred to by title and numbered at write time, after the standing set — over pre-assigned numbers, which had to be renumbered each time a standing record was added; the standing set grew to ten records, and `0009` (the plugin authoring contract) is among those group 7 amends
 
-## Latest stage: update
+- [review-proposal] Precondition removed and contract records numbered `0013`–`0016` — `record-current-architecture` was archived, so the standing set exists and no further renumbering is needed
+- [review-proposal] Amendment matrix widened to `0004`, `0009` (in group 3) and `0006` (in group 6), plus the `CLI dispatch` terminology row — the earlier draft wrongly said `0004` needed no amendment, and put `0009`'s signature amendment in the wrong group
+- [review-proposal] `kindle_gcal.capture_` added to the signature fixes, and the walking test excludes the lib-owned `run` and `last-run`, whose callbacks take the plugin as `self`
+- [review-proposal] CLI route registration becomes `Informa.register_cli_routes`, called from `start` — so the route tests need not serve uvicorn or Rocketry
+- [review-proposal] `PluginAlreadyRunning` and `run`-while-disabled map before the generic `AppError` rule, or they would surface as 422 rather than 409; unknown plugins in `plugin_enable`/`plugin_disable` return 404 instead of `KeyError`
+- [review-proposal] A 2xx response that is not the expected JSON becomes an error — today a nonempty invalid response is swallowed and looks like success
+- [review-proposal] MQTT publication gets a bounded connect and publish wait — only DNS failure is caught today, so a black-holed broker could hang the task
+- [review-proposal] The silent reset on a JSON syntax error is named explicitly as behaviour being removed — it re-sends alerts and re-downloads, and is distinct from the schema and I/O errors that propagate
+- [review-proposal] The route-enumeration finding was dropped as stale — the lint pass already collects routes before removing them; the lifecycle tests now target prefix overlap and CLI route duplication, the overlap needing a fixture since no real pair exists
+- [review-proposal] Tests the records pin and this change breaks are named in their groups — `TestInformaInit.test_rocketry_config`, `test_execute_plugin_returns_none`, `test_execute_plugin_no_mqtt_when_sync`, the `__post_init__` fixtures, and the `LOCAL`-based `runner` fixture
 
-**Objective:** make the core runtime and CLI reliable — plugins off the API event loop, a defined
-CLI client/server contract, durable per-plugin state, and isolation of plugin load and lifecycle
-failures — recording the four contracts, each citing the standing record it changes and amending it
-where a sentence becomes false.
+## Proposal Review Complete: core-runtime-reliability
 
-**What this update changed:** the standing set grew to ten records in
-`record-current-architecture`; the contract records are now named by title and numbered at write
-time; and group 7 amends `0009` (the authoring contract) as well as `0006`.
+**Verdict:** Refine
+**Precondition:** none — `record-current-architecture` is archived
+**Scope reviewed:** whole proposal
+**Findings:** 12 (assumptions, tasks, decision capture, grounding)
+**Tasks:** +1 / -0 (46 → 47)
+**Revisions:** `proposal.md`, `design.md`, `tasks.md` — contract records numbered `0013`–`0016`, the
+amendment matrix corrected and widened, `kindle_gcal.capture_` added, the `register_cli_routes`
+seam, the exception-mapping order, the silent-reset and non-JSON-response behaviours, the bounded
+MQTT wait, and the existing tests each group must update
+**Artifacts:** coherent; tasks countable by `bun .opencode/workflow/changestat.ts` ✓ (47)
 
-**Task groups:** 8, 46 tasks — contract records, then the typecheck gate, then the contract
-violations and state-corrupting commands they expose, then execution, the CLI contract, state,
-lifecycle, and operator documentation with record acceptance.
+Ready for `/wf-implement`.
 
 **Out of scope:** recording the current architecture (`record-current-architecture`), the remaining
 plugin defects (follow-up `plugin-bugfixes`), endpoint authentication, a volume for the persisted
@@ -64,8 +74,9 @@ model is primary.
 **Checks:** `{format}` was not run for this stage's commit — its entry point (`hatch fmt`) parses
 its paths as Python and cannot run on the Markdown-only diff. `{lint}` (`make check`) and `{test}`
 (`make test`, 115 passed) passed. The `informa/` conditional gate does not apply to this commit,
-which touches no Python; it was measured at propose and is red — `make typecheck` reports mypy
-errors in 17 files, all predating this change — which task group 2 now exists to clear. The todo
+which touches no Python; it was re-measured at this review on 2026-12-22 and is still red —
+`make typecheck` reports 17 failing files, all predating this change — which task group 2 exists to
+clear. The todo
 mirror was skipped: this harness has no `todowrite` tool, so `tasks.md` is the sole record.
 
 ## Log
@@ -75,4 +86,5 @@ mirror was skipped: this harness has no `todowrite` tool, so `tasks.md` is the s
 | 2026-12-20 | propose | 3 artifacts written, 7 groups, 37 tasks | 937d38d |
 | 2026-12-20 | update | typecheck fixes folded in as group 2; records 0003–0005 added; 8 groups, 45 tasks | c1973b0 |
 | 2026-12-20 | update | current-state recording split into record-current-architecture; amendment tasks added; 8 groups, 46 tasks | 7b172eb |
-| 2026-12-20 | update | contract records named by title and numbered at write time; 0009 also amended; 8 groups, 46 tasks | (this commit) |
+| 2026-12-20 | update | contract records named by title and numbered at write time; 0009 also amended; 8 groups, 46 tasks | f915cfe |
+| 2026-12-22 | review-proposal | Refine — 12 findings closed in artifacts; 8 groups, 47 tasks | (this commit) |
