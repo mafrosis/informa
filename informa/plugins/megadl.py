@@ -3,7 +3,6 @@ import os
 import socket
 import warnings
 from dataclasses import dataclass, field
-from typing import List
 
 import click
 from cryptography.utils import CryptographyDeprecationWarning
@@ -21,7 +20,7 @@ logger = PluginAdapter(logging.getLogger('informa'))
 
 @dataclass
 class State(StateBase):
-    completed: List[str] = field(default_factory=list)
+    completed: list[str] = field(default_factory=list)
 
 
 @app.task('every 1 hours')

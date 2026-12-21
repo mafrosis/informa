@@ -6,7 +6,6 @@ import logging
 import os
 import re
 from dataclasses import dataclass, field
-from typing import List
 
 import bs4
 import click
@@ -51,7 +50,7 @@ class Order:
     date: datetime.date
     total: decimal.Decimal
     discount: decimal.Decimal
-    wines: List[Wine] = field(default_factory=list)
+    wines: list[Wine] = field(default_factory=list)
 
 
 @dataclass
@@ -62,7 +61,7 @@ class OrderLine:
 
 @dataclass
 class State(StateBase):
-    orders: List[Order] = field(default_factory=list)
+    orders: list[Order] = field(default_factory=list)
 
 
 @app.task('every 12 hours')
@@ -237,7 +236,7 @@ def parse_email(html: str) -> Order:
     return order
 
 
-def extract_wines(item_url: str, order_line: OrderLine | None = None) -> List[Wine]:
+def extract_wines(item_url: str, order_line: OrderLine | None = None) -> list[Wine]:
     '''
     Extract the wines listed on a TOB product page
 
@@ -298,7 +297,7 @@ def extract_wines(item_url: str, order_line: OrderLine | None = None) -> List[Wi
             image_url=image.attrs['src'] if image else None,
         )
 
-        for i, line in enumerate(email_text):
+        for line in email_text:
             # If this a pre-departure, overwrite price with value from body text
             if re.search(r'pre-departure(.*)price', line):
                 paid = next(iter(re.findall(r'\$\s*([\d,]+(?:\.\d+)?)', line)), None)
@@ -399,7 +398,7 @@ def create_indentifiers(order: Order):
         wn.identifier = hashlib.sha256(f'{order.number}{wn.tag}{wn.index}'.encode()).hexdigest()
 
 
-def merge_upstream(df: pd.DataFrame, orders: List[Order]) -> None:
+def merge_upstream(df: pd.DataFrame, orders: list[Order]) -> None:
     'Replace local order history with the Google Sheet order history'
 
     orders.clear()

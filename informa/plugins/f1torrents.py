@@ -552,7 +552,7 @@ def format_size(size):
     if size <= 0:
         return '0B'
 
-    i = int(math.floor(math.log(size, 1024)))
+    i = math.floor(math.log(size, 1024))
     s = round(size / math.pow(1024, i), 2)
 
     return '{}{}'.format(s, ('B', 'KB', 'MB', 'GB', 'TB', 'PB')[i])
