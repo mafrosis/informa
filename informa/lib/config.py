@@ -12,7 +12,12 @@ class AppConfig(DataClassJsonMixin):
 
 
 def _get_app_config_path() -> pathlib.Path:
-    'Returns the path to the application config file'
+    '''
+    Returns the path to the application config file
+
+    Returns:
+        Path to the app config YAML file
+    '''
     config_dir = os.environ.get('XDG_CONFIG_HOME', f'{pathlib.Path.home()}/.config')
     app_config_dir = pathlib.Path(f'{config_dir}/informa')
     app_config_dir.mkdir(parents=True, exist_ok=True)
@@ -20,7 +25,12 @@ def _get_app_config_path() -> pathlib.Path:
 
 
 def load_app_config() -> AppConfig:
-    'Loads the application config'
+    '''
+    Loads the application config
+
+    Returns:
+        The loaded AppConfig, or a default AppConfig if no config exists
+    '''
     config_path = _get_app_config_path()
     if not config_path.exists():
         return AppConfig()

@@ -17,6 +17,9 @@ def send(
 ):
     '''
     Handle plugin loggers, and any exceptions raised during _send
+
+    Returns:
+        False if the send is skipped in DEBUG mode, otherwise None
     '''
     if logger.getEffectiveLevel() == logging.DEBUG:
         logger.debug('Skip Mailgun send due to DEBUG')
@@ -41,6 +44,11 @@ def _send(subject: str, template: str | None = None, content: str | dict[str, An
         subject:   Email subject line
         template:  The jinja2 template filename in templates/
         content:   K/V data mapping to render template, OR raw string for body
+
+    Raises:
+        MailgunKeyMissing: If the MAILGUN_KEY environment variable is not set
+        MailgunTemplateFail: If a template is given without matching content
+        MailgunSendFailed: If the Mailgun API request fails
     '''
     try:
         api_key = os.environ['MAILGUN_KEY']

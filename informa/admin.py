@@ -8,7 +8,12 @@ router = APIRouter(prefix='/admin')
 
 @router.get('/plugins')
 def plugin_list():
-    'List all registered plugins'
+    '''
+    List all registered plugins
+
+    Returns:
+        List of dicts describing each plugin and its tasks
+    '''
     data = []
 
     for plugin_name, plugin in sorted(app.plugins.items()):
@@ -32,7 +37,12 @@ def plugin_list():
 
 @router.post('/plugins/{plugin_name}')
 def plugin_enable(plugin_name: str, persist: bool = False):
-    'Enable a plugin'
+    '''
+    Enable a plugin
+
+    Raises:
+        HTTPException: If the plugin is already enabled
+    '''
     try:
         app.enable_plugin(plugin_name, persist)
     except PluginAlreadyEnabled as e:
@@ -41,7 +51,12 @@ def plugin_enable(plugin_name: str, persist: bool = False):
 
 @router.delete('/plugins/{plugin_name}')
 def plugin_disable(plugin_name: str, persist: bool = False):
-    'Disable a plugin'
+    '''
+    Disable a plugin
+
+    Raises:
+        HTTPException: If the plugin is already disabled
+    '''
     try:
         app.disable_plugin(plugin_name, persist)
     except PluginAlreadyDisabled as e:
