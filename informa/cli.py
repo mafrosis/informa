@@ -8,6 +8,7 @@ import requests
 from fastapi import HTTPException
 
 from informa import app
+from informa.admin import plugin_disable, plugin_enable, plugin_list
 from informa.lib import CliOpts, pretty
 from informa.main import start as start_app
 
@@ -92,12 +93,15 @@ def verify_plugin_or_raise(plugin_name: str):
 @click.option('--persist', is_flag=True, default=False)
 @click.pass_obj
 def enable(opts: CliOpts, plugin_name: str, persist: bool):
-    'Enable a plugin'
+    '''
+    Enable a plugin
+
+    Raises:
+        ClickException: If the plugin is invalid, or the request fails
+    '''
     plugin_name = verify_plugin_or_raise(plugin_name)
 
     if os.getenv('LOCAL'):
-        from informa.admin import plugin_enable
-
         try:
             plugin_enable(plugin_name, persist)
             print(f'Plugin {plugin_name} enabled')
@@ -126,12 +130,15 @@ def enable(opts: CliOpts, plugin_name: str, persist: bool):
 @click.option('--persist', is_flag=True, default=False)
 @click.pass_obj
 def disable(opts: CliOpts, plugin_name: str, persist: bool):
-    'Disable a plugin'
+    '''
+    Disable a plugin
+
+    Raises:
+        ClickException: If the plugin is invalid, or the request fails
+    '''
     plugin_name = verify_plugin_or_raise(plugin_name)
 
     if os.getenv('LOCAL'):
-        from informa.admin import plugin_disable
-
         try:
             plugin_disable(plugin_name, persist)
             print(f'Plugin {plugin_name} disabled')
@@ -158,11 +165,14 @@ def disable(opts: CliOpts, plugin_name: str, persist: bool):
 @admin_.command('list')
 @click.pass_obj
 def list_plugins(opts: CliOpts):
-    'List configured plugins by fetching from API'
+    '''
+    List configured plugins by fetching from API
+
+    Raises:
+        ClickException: If the plugins cannot be fetched from the API
+    '''
 
     if os.getenv('LOCAL'):
-        from informa.admin import plugin_list
-
         plugins = plugin_list()
     else:
         try:
