@@ -1,7 +1,7 @@
 # core-runtime-reliability — report
 
 **Last stage:** review-proposal · **Next:** implement · **State:** stopped: bound
-**Updated:** 2026-12-20
+**Updated:** 2026-12-22
 
 ## Where it stands
 
@@ -9,13 +9,14 @@ propose ✓ · review-proposal Refine ✓ · implement — · review — · arch
 
 ## Waiting on you
 
-Nothing blocks the work. The precondition cleared when `record-current-architecture` was archived
-on 2026-12-22, and proposal review is complete with verdict **Refine**. Run `/wf-implement` to
-start at task group 1. Paused here as with the earlier stages.
+Nothing blocks the work. The precondition cleared when `record-current-architecture` was archived,
+and the second proposal review is complete with verdict **Refine**. Run `/wf-implement` to start at
+task group 1. Paused here as with the earlier stages.
 
 Two decisions stand as proposed, and reversing either changes one task group: the remote server
 stays the default when neither `--server` nor `INFORMA_SERVER` is given, and `run` stays a single
-synchronous request with a 600-second default timeout rather than a polled job.
+synchronous request with a 600-second default timeout rather than a polled job. A client timeout
+does not cancel work already running on the server.
 
 ## Decisions and trade-offs
 
@@ -51,17 +52,25 @@ synchronous request with a 600-second default timeout rather than a polled job.
 - [review-proposal] The route-enumeration finding was dropped as stale — the lint pass already collects routes before removing them; the lifecycle tests now target prefix overlap and CLI route duplication, the overlap needing a fixture since no real pair exists
 - [review-proposal] Tests the records pin and this change breaks are named in their groups — `TestInformaInit.test_rocketry_config`, `test_execute_plugin_returns_none`, `test_execute_plugin_no_mqtt_when_sync`, the `__post_init__` fixtures, and the `LOCAL`-based `runner` fixture
 
-## Proposal Review Complete: core-runtime-reliability
+- [review-proposal] Timeouts are transport-only — the root value travels in `CliOpts`, `run`'s option is `expose_value=False` and read from Click context, so neither timeout reaches a plugin callback; a client timeout does not cancel server work and a retry can return 409
+- [review-proposal] Error responses are `JSONResponse(output, detail)` while success stays `CliResponse(output)` — the client prints partial output before the message, and in-process dispatch produces the same message and exit code instead of a traceback
+- [review-proposal] A new `PluginDisabled` carries `run`-while-disabled as 409 — over reusing `PluginAlreadyDisabled`, which remains the admin disable operation's 400 error; the guard is shared by `run_now_impl`, so `--local` cannot bypass it
+- [review-proposal] `execute(alarm=True)` returns `ExecutionResult`; `run_now_impl` uses `alarm=False` and raises the captured error — the scheduled path keeps its alarm, the interactive path does not email as well
+- [review-proposal] `refresh_metadata` reads `last_run` and `last_count` on demand for `plugin_list` and after successful persistence — over converting the existing dataclass fields to properties or leaving them stale after removing eager construction-time loading
+- [review-proposal] A failed plugin import rolls back its partial `InformaPlugin` registration — a decorator can run before the module raises, and leaving it would produce a broken enabled-looking entry
+- [review-proposal] The thread-execution test compares `threading.get_ident()` on the task and loop threads — over sleeps and timing tolerances, which would be flaky and measure the property only indirectly
+- [review-proposal] MQTT uses paho's `connect_timeout` and `wait_for_publish(timeout=...)` with its network loop managed in `finally`, and `MQTT_HOST` applies to `setup_mqtt` too — the pinned client exposes both bounds, and one configurable host must cover every publish path
+
+## Proposal Review Complete: core-runtime-reliability (second pass)
 
 **Verdict:** Refine
 **Precondition:** none — `record-current-architecture` is archived
 **Scope reviewed:** whole proposal
-**Findings:** 12 (assumptions, tasks, decision capture, grounding)
-**Tasks:** +1 / -0 (46 → 47)
-**Revisions:** `proposal.md`, `design.md`, `tasks.md` — contract records numbered `0013`–`0016`, the
-amendment matrix corrected and widened, `kindle_gcal.capture_` added, the `register_cli_routes`
-seam, the exception-mapping order, the silent-reset and non-JSON-response behaviours, the bounded
-MQTT wait, and the existing tests each group must update
+**Findings:** 8 (assumptions, tasks, grounding)
+**Tasks:** +0 / -0 (47)
+**Revisions:** `proposal.md`, `design.md`, `tasks.md` — transport-only timeouts, a defined error
+envelope and local/remote parity, `PluginDisabled`, `ExecutionResult` and its alarm switch,
+`refresh_metadata`, import rollback, a deterministic thread test, and concrete bounded MQTT calls
 **Artifacts:** coherent; tasks countable by `bun .opencode/workflow/changestat.ts` ✓ (47)
 
 Ready for `/wf-implement`.
@@ -71,13 +80,11 @@ plugin defects (follow-up `plugin-bugfixes`), endpoint authentication, a volume 
 plugin config in `docker-compose.yml`, a background-job model for `run`, and changing which plugin
 model is primary.
 
-**Checks:** `{format}` was not run for this stage's commit — its entry point (`hatch fmt`) parses
-its paths as Python and cannot run on the Markdown-only diff. `{lint}` (`make check`) and `{test}`
-(`make test`, 115 passed) passed. The `informa/` conditional gate does not apply to this commit,
-which touches no Python; it was re-measured at this review on 2026-12-22 and is still red —
-`make typecheck` reports 17 failing files, all predating this change — which task group 2 exists to
-clear. The todo
-mirror was skipped: this harness has no `todowrite` tool, so `tasks.md` is the sole record.
+**Checks:** `make lint` passed (26 files unchanged), `make check` passed, and `make test` passed
+(115 tests). The `informa/` conditional gate does not apply to this Markdown-only commit; it was
+re-measured and is still red — `make typecheck` reports 17 failing files, all predating this change
+— which task group 2 exists to clear. The todo mirror was skipped: this harness has no `todowrite`
+tool, so `tasks.md` is the sole record.
 
 ## Log
 
@@ -87,4 +94,5 @@ mirror was skipped: this harness has no `todowrite` tool, so `tasks.md` is the s
 | 2026-12-20 | update | typecheck fixes folded in as group 2; records 0003–0005 added; 8 groups, 45 tasks | c1973b0 |
 | 2026-12-20 | update | current-state recording split into record-current-architecture; amendment tasks added; 8 groups, 46 tasks | 7b172eb |
 | 2026-12-20 | update | contract records named by title and numbered at write time; 0009 also amended; 8 groups, 46 tasks | f915cfe |
-| 2026-12-22 | review-proposal | Refine — 12 findings closed in artifacts; 8 groups, 47 tasks | (this commit) |
+| 2026-12-22 | review-proposal | Refine — 12 findings closed in artifacts; 8 groups, 47 tasks | 7a15ff5 |
+| 2026-12-22 | review-proposal | Refine, second pass — 8 findings closed in artifacts; 8 groups, 47 tasks | (this commit) |

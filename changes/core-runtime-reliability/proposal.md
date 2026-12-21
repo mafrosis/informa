@@ -26,8 +26,10 @@ in, so the contracts behind the fixes are recorded first and the core is repaire
   - The server is chosen by `--server`, then `INFORMA_SERVER`, then the existing remote default.
   - Requests time out after `--timeout` seconds (default 15) instead of 1–2 seconds; `run` has its
     own `--timeout` defaulting to 600.
-  - Server-side failures come back as a message the client prints, with a non-zero exit code:
+  - Server-side failures come back as a message and any captured output, with a non-zero exit code:
     usage errors 400, plugin errors 422, `run` on a disabled or busy plugin 409, anything else 500.
+    `--local` reports the same outcomes without a traceback, and a client timeout does not cancel
+    work already running on the server.
   - Plugin CLI routes are registered for every loaded plugin at server start, so state-inspection
     commands work on a disabled plugin; `run` on a disabled plugin is refused with a message that
     says how to enable it.
@@ -38,10 +40,12 @@ in, so the contracts behind the fixes are recorded first and the core is repaire
   black-holed broker cannot hang the task. The MQTT broker host comes from `MQTT_HOST` (default
   unchanged). A state file that cannot be read or parsed disables only its own plugin, with an error
   naming the file — today a JSON syntax error silently initialises fresh state, which re-sends
-  alerts and re-downloads; that silent reset is removed. A plugin runs at most once at a time,
-  whether started by the schedule or the CLI.
+  alerts and re-downloads; that silent reset is removed. `admin list` reads run metadata on demand,
+  and a successful run refreshes it in memory. A plugin runs at most once at a time, whether started
+  by the schedule or the CLI.
 - **Plugin loading and lifecycle isolation.** A plugin that fails to import is reported by
-  `admin list` and no longer prevents the rest of the CLI or server from loading. Disabling a plugin
+  `admin list`, has any partial registration rolled back, and no longer prevents the rest of the CLI
+  or server from loading. Disabling a plugin
   removes exactly the routes enabling it added; re-enabling leaves no duplicates. `run` and
   `last-run` are added only to plugins that define `main`, and a CLI command whose first parameter
   is not the plugin object is dropped with a logged error instead of failing at invocation.

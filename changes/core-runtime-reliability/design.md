@@ -58,45 +58,67 @@ rewriting the CLI transport (it stays an HTTP POST of the command's parameters p
    *Alternative rejected*: defaulting to a local server — it silently changes where every existing
    unqualified command goes. The `LOCAL` variable is replaced by an explicit `--local` root flag,
    which keeps in-process execution for development without an environment variable deciding it.
-6. **Long commands stay synchronous, with per-command timeouts.** A root `--timeout` (default 15 s)
-   applies to every request; the lib-owned `run` command carries its own `--timeout` (default
-   600 s). *Alternative rejected*: a background-job model with run IDs and polling — it needs job
-   storage, status routes and retained output, none of which a single-user scheduler needs yet.
-7. **Server-side failures are HTTP status codes with a message, and the client prints the message.**
-   `cli_handler` maps `click.ClickException` to 400, `AppError` to 422, `PluginAlreadyRunning` and
-   `run` on a disabled plugin to 409, and anything else to 500 with the exception message in the
-   response body and the traceback in the server log. Output already printed is returned with the
-   error. `PluginAlreadyRunning` and the disabled-plugin case are matched before the generic
-   `AppError` rule, or they would be reported as 422. The client exits 1 with `Error: <message>`,
-   and a 2xx response that is not the expected JSON is an error rather than a silent success — today
-   a nonempty invalid response is swallowed. The same 404-with-a-message rule applies to
+6. **Long commands stay synchronous, with per-command, transport-only timeouts.** A root
+   `--timeout` (default 15 s) applies to every request; the lib-owned `run` command carries its own
+   `--timeout` (default 600 s). These values configure the HTTP request only and are never added to
+   the kwargs delivered to a plugin callback: `run`'s option uses `expose_value=False`, and dispatch
+   reads its value from the Click context while the root value travels in `CliOpts`. A client timeout
+   does not cancel work already running on the server; a retry while that work continues can
+   therefore receive `PluginAlreadyRunning`. *Alternative rejected*: a background-job model with run
+   IDs and polling — it needs job storage, status routes and retained output, none of which a
+   single-user scheduler needs yet.
+7. **Server-side failures are HTTP status codes with a message and any captured output, and local
+   failures have the same visible outcome.** `cli_handler` maps `click.ClickException` to 400,
+   `AppError` and dataclasses `ValidationError` to 422, `PluginAlreadyRunning` and a new
+   `PluginDisabled` to 409, and anything else to 500 with the exception message and traceback in the server
+   log. Success keeps the `CliResponse(output=...)` shape; failure returns a `JSONResponse` with
+   `output` and `detail`, so the client can print partial output before `Error: <detail>`.
+   `PluginAlreadyRunning` and `PluginDisabled` are matched before the generic `AppError` rule, or
+   they would be reported as 422. `run_now_impl` raises `PluginDisabled` with a message naming
+   `informa admin enable <plugin>`; the existing `PluginAlreadyDisabled` remains the admin
+   disable-operation error and keeps its existing 400 response. The client exits 1 on an error, and a 2xx response that is
+   not the expected JSON is an error rather than a silent success — today a nonempty invalid response
+   is swallowed. In-process dispatch catches the callback exception and raises `ClickException` with
+   the same message rather than leaking a traceback. The same 404-with-a-message rule applies to
    `plugin_enable` and `plugin_disable` when they name a plugin the server does not know, which
    currently raises `KeyError`.
 8. **CLI routes are a property of a loaded plugin, not of an enabled one.** They are registered once
    by a new `Informa.register_cli_routes`, called from `informa.main.start` for every loaded plugin;
    keeping registration in its own method lets the route tests run without serving uvicorn or
    Rocketry. Enabling and disabling touch only the plugin's API router and its Rocketry tasks. `run`
-   is the one command refused on a disabled plugin. *Alternative
-   rejected*: refusing every command on a disabled plugin — inspecting a plugin's state is exactly
-   what a user wants to do before deciding to enable it.
-9. **`execute` returns an outcome instead of only alarming.** It returns a result carrying the item
-   count or the exception. The scheduled path alarms as today; the CLI path returns the failure to
-   the caller and does not also send an alarm email, because the user is watching the terminal.
+   is the one command refused on a disabled plugin. The guard lives in `run_now_impl`, which both
+   the HTTP handler and in-process dispatch call, so `--local` cannot bypass it; only an explicit
+   `enabled is False` refuses, leaving local development's unstarted `enabled=None` usable.
+   *Alternative rejected*: refusing every command on a disabled plugin — inspecting a plugin's state
+   is exactly what a user wants to do before deciding to enable it.
+9. **`execute` returns an outcome instead of only alarming.** It returns an `ExecutionResult`
+   carrying the item count or the exception, and takes `alarm: bool = True`. The scheduled wrapper
+   keeps the default and alarms as today. `run_now_impl` calls `execute(alarm=False)`, prints
+   `Ran <plugin>: N items` on success, and raises the captured exception on failure so decision 7
+   gives the CLI caller the error without also sending an alarm email.
 10. **State is written before telemetry, and atomically.** `write_state` writes a temporary file in
     the state directory and replaces the target with `os.replace`; MQTT publication follows and is
-    best-effort, with the broker host read from `MQTT_HOST` (default `trevor`) and a bounded connect
-    and publish wait, since only DNS failure is caught today and a black-holed broker could otherwise
-    hang the task.
+    best-effort, with the broker host read from `MQTT_HOST` (default `trevor`) in both the publish
+    helper and `setup_mqtt`. The client sets paho's `connect_timeout`, starts its network loop, and
+    calls `wait_for_publish(timeout=...)` on each returned message info, stopping the loop and
+    disconnecting in `finally`: the pinned paho client exposes both bounds, while only DNS failure
+    is caught today and a black-holed broker could otherwise hang the task.
 11. **An unreadable state file is an error of its own plugin.** `load_state` raises
     `StateJsonDecodeError` naming the plugin and file; `InformaPlugin` no longer reads state at
     construction, and `admin list` reports the plugin as having invalid state. This removes two
     behaviours the records distinguish: a JSON *syntax* error currently initialises fresh state
     silently, and a schema or I/O error currently propagates during plugin construction. Both become
     one reported error confined to the plugin. No automatic reset: discarding state would re-send
-    alerts and re-download, so repair is a documented manual step.
+    alerts and re-download, so repair is a documented manual step. A new `refresh_metadata` method
+    reads state on demand into the existing `last_run` and `last_count` fields; `plugin_list` calls it
+   per plugin and records a state error instead of aborting the listing, and a successful `execute`
+   refreshes the same fields after persistence. This avoids turning the dataclass fields into
+   properties that would fight their existing definitions.
 12. **Import failures are collected, not fatal.** `Informa.init` records any exception raised by a
     plugin's import against the plugin's name and continues; `admin list` shows those plugins with
-    their error. A plugin command whose underlying callback does not take the plugin object as its
+    their error. If decorators ran before the failure, the partially created plugin is removed from
+    `Informa.plugins`, so a failed module cannot leave an enabled-looking but broken entry behind.
+   A plugin command whose underlying callback does not take the plugin object as its
     first parameter is dropped from the CLI at load with a logged error, and `run` / `last-run` are
     added only to plugins that define `main`.
 13. **Enable and disable track their own routes.** After `include_router`, `enable_plugin` records
@@ -167,6 +189,12 @@ checked mechanically.
   `TestInformaInit.test_rocketry_config` in group 4, `test_execute_plugin_returns_none` in group 5,
   `test_execute_plugin_no_mqtt_when_sync` and the fixtures patching `__post_init__` in group 6, and
   the `LOCAL`-based `runner` fixture and `test_server_option` in group 5.
+- [A timeout added naively to `run` would be posted as a callback kwarg and break its signature] →
+  decision 6 makes both timeouts transport-only and gives the client tests an explicit assertion
+  that they are absent from the JSON body.
+- [Fixing only the HTTP error path would leave `--local` with different behaviour and tracebacks] →
+  the disabled guard is in `run_now_impl` and error translation is shared in decision 7, with local
+  and remote cases tested in group 5.
 - [CLI commands that mutate state directly (`slsk.remove_completed`, `dans.delete`) are not
   serialised with `execute`] → out of scope here: decision 4 covers concurrent *executions* of a
   plugin. The limitation is recorded rather than fixed, and belongs with the state work in
