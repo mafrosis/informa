@@ -48,8 +48,8 @@ the discovery or route-removal mechanisms is recorded.
 An explicit plugin registry would avoid import-driven discovery. Registering surfaces once at server
 start, or tracking and removing route objects by identity, would produce a different lifecycle from
 prefix matching and enable-time CLI creation. None is the standing design. These alternatives are
-retrospective; the inspected history contains no recorded comparison or reason for the current
-mechanisms.
+retrospective; the inspected history contains no recorded comparison, and no reason is recorded for
+the current mechanisms.
 
 ## Consequences
 

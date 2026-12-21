@@ -52,7 +52,8 @@ common-command redirection in `da37786`, local dispatch in `6f1858e`, and empty-
 Always-local execution, a structured error envelope carrying stderr and exception details, or a
 background-job protocol for long commands would create different client semantics. None is standing.
 These alternatives are reconstructed from the current transport; no contemporary comparison is
-recorded, and the short timeout values are treated as accreted behaviour with no reason recorded.
+recorded, and the short timeout values are treated as accreted behaviour for which no reason is
+recorded.
 
 ## Consequences
 

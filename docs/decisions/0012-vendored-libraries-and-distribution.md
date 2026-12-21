@@ -49,7 +49,8 @@ reproducibility or distribution rationale is recorded.
 Building Docker from the local submodules, constraining Git dependencies to the gitlink revisions,
 or installing the host CLI editably would align some or all environments with the checkout. None is
 the standing distribution path. These alternatives are reconstructed from the observed metadata;
-the inspected history records no comparison or reason for allowing the paths to differ.
+the inspected history records no comparison, and no reason is recorded for allowing the paths to
+differ.
 
 ## Consequences
 

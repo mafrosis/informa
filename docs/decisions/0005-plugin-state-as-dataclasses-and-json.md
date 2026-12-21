@@ -47,16 +47,17 @@ Except for the performance intent in the orjson commit title, no contemporary ra
   `last_count`. A missing file or JSON syntax error silently initializes `state_cls()`. Falsy
   decoded data raises `StateJsonDecodeError`; dataclass validation errors and other I/O errors
   propagate. These are distinct current behaviours, not one general corrupt-file outcome.
-- After a successful `main`, MQTT publication precedes a direct overwrite of the destination JSON
-  file. The write does not use a temporary file and atomic replacement. Publication failure modes
-  and their effect on this write are recorded in `0008`.
+- After a successful `main`, unless MQTT is suppressed by DEBUG, publication precedes a direct
+  overwrite of the destination JSON file. The write does not use a temporary file and atomic
+  replacement. Publication failure modes and their effect on this write are recorded in `0008`.
 
 ### Reconstructed alternatives
 
 A single store for state and configuration, handwritten serializers, or routing writes through
 `StateBase.to_dict` would produce different format and conversion boundaries. None describes the
 standing implementation. These alternatives are reconstructed from the two current read/write
-paths; the inspected history contains no recorded comparison of them.
+paths; the inspected history contains no recorded comparison of them, and no reason is recorded for
+the split read/write mechanism or filesystem conventions.
 
 ## Consequences
 

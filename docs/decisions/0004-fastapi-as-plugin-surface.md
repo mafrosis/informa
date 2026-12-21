@@ -38,7 +38,7 @@ contemporary comparison of application topologies is recorded.
 Separate FastAPI applications or processes per plugin would isolate route namespaces and lifecycles.
 A mandatory scheduled-task surface for every plugin would make registration uniform but invalidate
 the existing taskless API model. Neither is standing. These are retrospective alternatives only; no
-reason for choosing one shared application is recorded in the inspected history.
+reason is recorded for choosing one shared application in the inspected history.
 
 ## Consequences
 

@@ -34,6 +34,10 @@ no single contemporary authoring specification is recorded.
 - `PluginAdapter` is discovered as the first matching logger instance and is not validated during
   plugin construction. `InformaPlugin.execute` dereferences that logger, so scheduled execution
   effectively requires it. Its default prefix is the calling module's final component, uppercased.
+- Custom Click callbacks conventionally accept the `InformaPlugin` as their first parameter.
+  Registration does not inspect that signature. `dans.stats`, `tob.parse`, and
+  `f1torrents.get_torrents` stand without it, while `InformaPlugin.cli_handler` supplies the plugin
+  at invocation; those commands fail at invocation rather than being rejected during discovery.
 - The usual `main` contract is `main(state)` or `main(state, config)` returning an integer item
   count. `execute` passes config when `load_config` returned an object and otherwise calls
   `main(state)`. A `None` return is converted to `1`; other return types are not validated by this
@@ -51,7 +55,7 @@ no single contemporary authoring specification is recorded.
 An explicit plugin base class or typed registry could replace module inspection. Requiring every
 scheduled wrapper to call `execute`, or adding common commands only where `main` exists, would make
 the authoring contract more uniform. Neither is standing. These alternatives are reconstructed from
-current variation; no reason for the inspection-based or unconditional-command choices is recorded.
+current variation; no reason is recorded for the inspection-based or unconditional-command choices.
 
 ## Consequences
 

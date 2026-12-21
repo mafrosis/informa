@@ -50,7 +50,7 @@ in `e6a0279`; no comprehensive configuration rationale is recorded.
 A single application configuration file, environment-only configuration, or mandatory nonempty
 plugin YAML would give these values different ownership and failure semantics. None is standing.
 These alternatives are reconstructed from the current stores; the inspected history contains no
-recorded comparison, and no reason for the mixed environment and inline-literal approach is recorded.
+recorded comparison, and no reason is recorded for the mixed environment and inline-literal approach.
 
 ## Consequences
 

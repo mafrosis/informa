@@ -44,7 +44,7 @@ measurement.
 A separate scheduler and API process, explicit worker threads or processes, or a different scheduler
 would put different boundaries around plugin work. None is the standing design. These alternatives
 are reconstructed from the current execution boundary; the inspected history contains no record that
-they were compared, and no reason for the original Rocketry selection is recorded.
+they were compared, and no reason is recorded for the original Rocketry selection.
 
 ## Consequences
 

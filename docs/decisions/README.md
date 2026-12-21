@@ -31,7 +31,14 @@ correcting a record that used the wrong one.
 
 | Term | Meaning | Not to be confused with |
 |---|---|---|
-| | | |
+| Plugin | A module under `informa.plugins` registered by `@app.task` or `@app.api` | Any imported Python file or a CLI-only module with no registered plugin object |
+| Task | Scheduled plugin metadata registered with Rocketry when the plugin is enabled | A FastAPI endpoint, an `asyncio.Task`, or an arbitrary plugin function |
+| State | Plugin-owned dataclass state persisted as JSON under `STATE_DIR` | Plugin YAML configuration or the app-level disabled list |
+| Config | A plugin's dataclass-backed YAML configuration loaded from `CONFIG_DIR` | Plugin state, environment credentials, or `AppConfig` in the XDG directory |
+| Enabled | The runtime lifecycle state in which enablement registers the plugin's tasks and HTTP surfaces | Module import, authentication, or a guarantee that every route is unique |
+| Disabled | The lifecycle state that prevents startup enablement or removes tasks and selected API routes at runtime | Module unloading, removal of every CLI route, or an access-control boundary |
+| Server | The process running uvicorn and Rocketry together, with one FastAPI application | The CLI client process or the external Caddy reverse proxy |
+| CLI dispatch | A wrapped Click callback invoked over HTTP, or directly in process when `LOCAL` is nonempty | Scheduled Rocketry execution, stderr forwarding, or preservation of callback return values |
 
 ## Index
 

@@ -48,7 +48,7 @@ threat model or contemporary rationale for unauthenticated routes is recorded.
 Separate scheduler and API containers, application or proxy authentication, direct host-port
 publication, and a dedicated persistent XDG volume would create different trust and failure
 boundaries. None describes the checked-in deployment. These alternatives are retrospective; no
-reason for the current single-container, unauthenticated model is recorded.
+reason is recorded for the current single-container, unauthenticated model.
 
 ## Consequences
 
