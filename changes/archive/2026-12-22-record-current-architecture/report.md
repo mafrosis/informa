@@ -1,15 +1,14 @@
 # record-current-architecture — report
 
-**Last stage:** review · **Next:** archive · **State:** running
+**Last stage:** archive · **Next:** done · **State:** done
 **Updated:** 2026-12-22
 
 ## Where it stands
 
-propose ✓ · review-proposal Refine · implement 13/13 · review Approved with fixes applied · archive —
+propose ✓ · review-proposal ✓ Refine · implement ✓ 13/13 · review ✓ Approved with fixes applied · archive ✓
 
 ## Waiting on you
 
-Nothing — the flow is running.
 
 ## Decisions and trade-offs
 
@@ -29,24 +28,21 @@ Nothing — the flow is running.
 - [implement] Final verification preserves the DEBUG publication qualifier and plugin-callback signature failures — over a simplified uniform account, because the write/read probe and named plugin callbacks demonstrated those distinctions
 - [implement] Review is scoped to the ten records and index rather than skipped — the production diff is empty and no guards were added, but existing tests pin only a subset of the documented behaviour
 
-## Latest stage: review
+## Latest stage: archive
 
-## Review 1 Complete: record-current-architecture
+## Archive Complete
 
-**Verdict:** Approved with fixes applied
-**Findings:** 1 (Documentation: 1; all other focus areas: 0)
-**Fixed in this commit:** 1 (route A — docs, gate green)
-**Tasks written:** 0 (route B — bugs and proposal-adherence defects)
-**Awaiting your decision:** 0 (route C — design, or the proposal itself)
-**Review-derived:** 0 of 1 (against work no proposal asked for; user-observable: 0)
-**Deferred:** 0 (structural cleanups; neither fixed nor tasked)
-**Grounding:** gate green, 115 tests; coverage gaps not declared; conditional typecheck skipped; guards mutated 0
-**Written:** review.md (Review 1) — 43 lines against design.md's 89
+**Change:** record-current-architecture
+**Archived to:** changes/archive/2026-12-22-record-current-architecture/
+**Tasks:** 13/13
+**Review:** review.md present
+**Decisions:** `0003`–`0012` written; `0011` corrected during review; no further records owed
+**Grounding:** `make lint`, `make check`, and `make test` passed; 115 tests. Conditional
+`make typecheck` was skipped because this change touches no `informa/` file. `{invariants}` is not
+declared, so no invariant checker ran; no invariants were introduced and no index rows were checked.
 
-The Caddy binding in `0011` was corrected to the checked-in deployment and cited history. The two
-pre-existing unrelated working-tree paths were excluded and left untouched.
-
-Next: archive.
+The unrelated `docker-compose.yml` modification and untracked `slsk_migrate.py` were excluded from
+the archive commit and left untouched.
 
 ## Log
 
@@ -60,4 +56,5 @@ Next: archive.
 | 2026-12-22 | implement | lifecycle, CLI, and telemetry records; gate green | 3da096e |
 | 2026-12-22 | implement | authoring, configuration, deployment, and distribution records; gate green | 1fbcc28 |
 | 2026-12-22 | implement | terminology and verification; 13/13 tasks complete; scoped review recommended | 89dd94e |
-| 2026-12-22 | review | Approved with fixes applied; one ADR deployment correction; gate green | (this commit) |
+| 2026-12-22 | review | Approved with fixes applied; one ADR deployment correction; gate green | 13af096 |
+| 2026-12-22 | archive | Archived; 13/13 tasks; gate green, 115 tests | (this commit) |
