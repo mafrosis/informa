@@ -43,3 +43,6 @@ moment.
 |-----|-------|--------|
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
 | [0002](0002-adopt-gaw-change-workflow.md) | Adopt GAW as the change workflow | Accepted |
+| [0003](0003-async-plugin-model-on-rocketry.md) | Async plugin model on Rocketry | Accepted |
+| [0004](0004-fastapi-as-plugin-surface.md) | FastAPI as a plugin surface | Accepted |
+| [0005](0005-plugin-state-as-dataclasses-and-json.md) | Plugin state as dataclasses and JSON | Accepted |
