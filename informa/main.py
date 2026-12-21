@@ -104,9 +104,9 @@ class Informa:
             plugin.module.cli.add_command(plugin.command_run_now)
 
             # Redirect core plugin commands via HTTP callback also
-            plugin.cli.commands['last-run'].inner_callback = InformaPlugin._last_run_impl
+            plugin.cli.commands['last-run'].inner_callback = InformaPlugin.last_run_impl
             plugin.cli.commands['last-run'] = plugin.wrap_cli(plugin.command_last_run)
-            plugin.cli.commands['run'].inner_callback = InformaPlugin._run_now_impl
+            plugin.cli.commands['run'].inner_callback = InformaPlugin.run_now_impl
             plugin.cli.commands['run'] = plugin.wrap_cli(plugin.command_run_now)
 
     def _setup_task_failure_handler(self):
@@ -139,7 +139,7 @@ class Informa:
                 if 'func' in kwargs:
                     kwargs['func'] = error_handled_func
                 elif args:
-                    args = (error_handled_func,) + args[1:]
+                    args = (error_handled_func, *args[1:])
 
             # Call original create_task
             return original_create_task(*args, **kwargs)
@@ -147,7 +147,8 @@ class Informa:
         # Replace create_task with our wrapped version
         self.rocketry.session.create_task = wrapped_create_task
 
-    def _handle_task_failure(self, task_name: str, exception: Exception):
+    @staticmethod
+    def _handle_task_failure(task_name: str, exception: Exception):
         '''
         Handle Rocketry task failures by logging and sending alerts
 
@@ -174,6 +175,9 @@ class Informa:
 
         Args:
             condition:  The condition string for the task (eg. `every 5 mins`)
+
+        Returns:
+            A decorator which registers the function as a task on the plugin
         '''
 
         def decorator(func: F) -> F:
@@ -196,6 +200,9 @@ class Informa:
 
         Args:
             path:  The fastapi.APIRouter object used for this API
+
+        Returns:
+            A decorator which attaches the API router to the plugin
         '''
 
         def decorator(func: F) -> F:
@@ -212,7 +219,12 @@ class Informa:
         return decorator
 
     def enable_plugin(self, plugin_name: str, persist: bool = False):
-        'Enable plugin by adding its tasks and API router'
+        '''
+        Enable plugin by adding its tasks and API router
+
+        Raises:
+            PluginAlreadyEnabled: If the plugin is already enabled
+        '''
         plugin = self.plugins[plugin_name]
         if plugin.enabled is True:
             raise PluginAlreadyEnabled(plugin_name)
@@ -252,7 +264,12 @@ class Informa:
                 save_app_config(config)
 
     def disable_plugin(self, plugin_name: str, persist: bool = False):
-        'Disable plugin by removing its tasks and API router'
+        '''
+        Disable plugin by removing its tasks and API router
+
+        Raises:
+            PluginAlreadyDisabled: If the plugin is already disabled
+        '''
         plugin = self.plugins[plugin_name]
         if plugin.enabled is False:
             raise PluginAlreadyDisabled(plugin_name)
@@ -269,10 +286,10 @@ class Informa:
 
         if plugin.api:
             # Remove API router if present
-            for i, route in enumerate(self.fastapi.routes):
-                if route.path.startswith(plugin.api.prefix):
-                    self.fastapi.routes.pop(i)
-                    logger.info('Removed router %s from %s', plugin.api.prefix, plugin_name)
+            routes_to_remove = [route for route in self.fastapi.routes if route.path.startswith(plugin.api.prefix)]
+            for route in routes_to_remove:
+                self.fastapi.routes.remove(route)
+                logger.info('Removed router %s from %s', plugin.api.prefix, plugin_name)
 
         if persist:
             # Persist plugin disabled state to disk for next restart

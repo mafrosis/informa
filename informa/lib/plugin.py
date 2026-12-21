@@ -77,7 +77,12 @@ class InformaPlugin:
     @cached_property
     def logger(self):
         def get_plugin_logger():
-            'Return the class attribute which is an instance of lib.PluginAdapter'
+            '''
+            Return the class attribute which is an instance of lib.PluginAdapter
+
+            Returns:
+                The PluginAdapter instance, or None if not found
+            '''
             return next(iter([v for _, v in inspect.getmembers(self.module) if isinstance(v, PluginAdapter)]), None)
 
         return get_plugin_logger()
@@ -95,7 +100,12 @@ class InformaPlugin:
         return self.module.main
 
     def get_class_attr(self, type_):
-        'Return the class type defined in the plugin, which inherits from `type_`'
+        '''
+        Return the class type defined in the plugin, which inherits from `type_`
+
+        Returns:
+            The matching class defined in the plugin module, or None if not found
+        '''
         clss = [
             v for _, v in inspect.getmembers(self.module, inspect.isclass) if issubclass(v, type_) and v is not type_
         ]
@@ -103,7 +113,12 @@ class InformaPlugin:
 
 
     def wrap_cli(self, cli_command: click.core.Command):
-        'Wrap CLI functions with dispatcher'
+        '''
+        Wrap CLI functions with dispatcher
+
+        Returns:
+            The click command with its callback wrapped by the dispatcher
+        '''
         def dispatch(**kwargs):
             if bool(os.getenv('LOCAL')):
                 cli_command.inner_callback(self, **kwargs)
@@ -142,7 +157,12 @@ class InformaPlugin:
 
 
     def cli_handler(self, cli_command: click.core.Command):
-        'Handle HTTP requests by an Informa client CLI (calls originate in function `wrap_cli`)'
+        '''
+        Handle HTTP requests by an Informa client CLI (calls originate in function `wrap_cli`)
+
+        Returns:
+            A function accepting CLI kwargs and returning a CliResponse
+        '''
         def inner(kwargs: dict) -> CliResponse:
             # Handle pathlib objects serialized in the JSON request body
             for p in cli_command.params:
@@ -157,7 +177,15 @@ class InformaPlugin:
 
 
     def load_config(self) -> DataClassJsonMixin | None:
-        'Load plugin config'
+        '''
+        Load plugin config
+
+        Returns:
+            An instance of the plugin's config class, or None if the plugin has no config
+
+        Raises:
+            PluginRequiresConfigError: If the plugin's config file does not exist
+        '''
         if self.config_cls is None:
             return None
 
@@ -174,7 +202,15 @@ class InformaPlugin:
         return cast('ConfigBase', self.config_cls.from_dict(data))
 
     def load_state(self) -> StateBase:
-        'Load or initialise plugin state'
+        '''
+        Load or initialise plugin state
+
+        Returns:
+            An instance of the plugin's state class
+
+        Raises:
+            StateJsonDecodeError: If the state JSON file is empty
+        '''
         try:
             state_dir = os.environ.get('STATE_DIR', './state')
 
@@ -199,7 +235,15 @@ class InformaPlugin:
             os.mkdir('state')
 
         def default(obj):
-            'Handler for types unknown to orjson'
+            '''
+            Handler for types unknown to orjson
+
+            Returns:
+                A serializable representation of the object
+
+            Raises:
+                TypeError: If the object type is not supported
+            '''
             if isinstance(obj, decimal.Decimal):
                 return str(obj)
             if isinstance(obj, set):
@@ -292,13 +336,13 @@ class InformaPlugin:
             raise_alarm(self.logger, f'Unhandled exception {e.__class__.__name__}', e)
 
 
-    def _last_run_impl(self):
+    def last_run_impl(self):
         'When was the last run?'
         state = self.load_state()
         last_run = arrow.get(state.last_run).humanize() if state.last_run else 'Never'
         print(f'Last run: {last_run} (returned {state.last_count})')
 
-    def _run_now_impl(self):
+    def run_now_impl(self):
         'Run the plugin now in the foreground'
         self.execute()
 
@@ -308,9 +352,9 @@ class InformaPlugin:
 
         @click.command('last-run')
         def last_run_cmd():
-            self._last_run_impl()
+            self.last_run_impl()
 
-        last_run_cmd.callback.__doc__ = self._last_run_impl.__doc__
+        last_run_cmd.callback.__doc__ = self.last_run_impl.__doc__
         return last_run_cmd
 
     @cached_property
@@ -319,9 +363,9 @@ class InformaPlugin:
 
         @click.command('run')
         def run_cmd():
-            self._run_now_impl()
+            self.run_now_impl()
 
-        run_cmd.callback.__doc__ = self._run_now_impl.__doc__
+        run_cmd.callback.__doc__ = self.run_now_impl.__doc__
         return run_cmd
 
 
