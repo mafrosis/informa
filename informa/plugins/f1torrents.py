@@ -616,7 +616,7 @@ def found(plugin: InformaPlugin):
 
 
 @cli.command
-def get_torrents():
+def get_torrents(plugin: InformaPlugin):  # noqa: ARG001
     'Load the current torrents from rtorrent'
     rt = RTorrent(RTORRENT_HOST, 5000)
     try:

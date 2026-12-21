@@ -4,7 +4,13 @@ Date: 2026-12-22
 
 ## Status
 
-Accepted
+Accepted (amended)
+
+Amended by [0016](0016-isolate-plugin-load-and-lifecycle-failures.md): custom Click callbacks must
+accept the `InformaPlugin` as their first parameter, and a command that does not is dropped at
+load with a logged error instead of failing at invocation. The violator list above also omitted
+`kindle_gcal.capture_`, which `0016` covers alongside `dans.stats`, `tob.parse` and
+`f1torrents.get_torrents`.
 
 ## Context
 

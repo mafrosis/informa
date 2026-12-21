@@ -56,7 +56,7 @@ moment.
 | [0006](0006-plugin-discovery-and-lifecycle.md) | Plugin discovery and lifecycle | Accepted |
 | [0007](0007-cli-as-http-client-of-the-server.md) | CLI as an HTTP client of the server | Accepted |
 | [0008](0008-alarms-and-telemetry.md) | Alarms and telemetry | Accepted |
-| [0009](0009-plugin-authoring-contract.md) | Plugin authoring contract | Accepted |
+| [0009](0009-plugin-authoring-contract.md) | Plugin authoring contract | Accepted (amended) |
 | [0010](0010-configuration-and-secrets.md) | Configuration and secrets | Accepted |
 | [0011](0011-deployment-and-network-trust-model.md) | Deployment and network trust model | Accepted |
 | [0012](0012-vendored-libraries-and-distribution.md) | Vendored libraries and distribution | Accepted |

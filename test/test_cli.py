@@ -256,3 +256,34 @@ class TestPluginNameNormalization:
             verify_plugin_or_raise('nonexistent')
 
         assert 'Invalid plugin' in str(exc_info.value)
+
+
+class TestPluginCliSignature:
+    '''Every plugin-owned CLI command accepts the InformaPlugin as its first parameter.
+
+    Fails without the Informa.configure_cli contract: remove the first-parameter requirement and
+    dans.stats, tob.parse, f1torrents.get_torrents and kindle_gcal.capture_ pass this test.
+    '''
+
+    def test_plugin_owned_commands_take_plugin(self):
+        import inspect
+
+        from informa import app
+
+        offenders = []
+        for plugin in app.plugins.values():
+            if plugin.cli is None:
+                continue
+
+            for name, cmd in plugin.cli.commands.items():
+                # The lib-owned commands receive the plugin as `self`, not `plugin`
+                if name in ('run', 'last-run'):
+                    continue
+
+                callback = getattr(cmd, 'inner_callback', None)
+                params = inspect.signature(callback).parameters
+                first = next(iter(params), None)
+                if first != 'plugin':
+                    offenders.append(f'{plugin.name}.{name}')
+
+        assert offenders == [], f'Commands without InformaPlugin as first parameter: {offenders}'

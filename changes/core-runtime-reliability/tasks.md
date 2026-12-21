@@ -17,11 +17,11 @@
 
 ## 3. Plugin contract violations and the state-corrupting commands
 
-- [ ] 3.1 Add a test that walks every plugin-owned command in `Informa.plugins`, excluding the lib-owned `run` and `last-run` whose underlying callbacks take the plugin as `self`, and asserts each remaining command's underlying callback takes `plugin` as its first parameter; confirm it fails on `dans.stats`, `tob.parse`, `f1torrents.get_torrents` and `kindle_gcal.capture_`
-- [ ] 3.2 Give those four commands the plugin object as first parameter (`tob.parse` takes the order number as a string) and confirm the test from 3.1 passes
-- [ ] 3.3 Add failing tests that `slsk.rename_user_pattern` moves the album list between patterns under `completed[username]` and leaves `State.users` unchanged, and that `slsk.remove_completed` removes an album from whichever pattern list holds it and raises `click.ClickException` when no list holds it
-- [ ] 3.4 Correct both `slsk` commands and confirm the tests from 3.3 pass
-- [ ] 3.5 Mark record `0009` `Accepted (amended)` for the four commands whose signatures this group corrects — including `kindle_gcal.capture_`, which the record's list of violators omits — with an amendment block naming `0016` and what it changes, and update its index row
+- [x] 3.1 Add a test that walks every plugin-owned command in `Informa.plugins`, excluding the lib-owned `run` and `last-run` whose underlying callbacks take the plugin as `self`, and asserts each remaining command's underlying callback takes `plugin` as its first parameter; confirm it fails on `dans.stats`, `tob.parse`, `f1torrents.get_torrents` and `kindle_gcal.capture_`
+- [x] 3.2 Give those four commands the plugin object as first parameter (`tob.parse` takes the order number as a string) and confirm the test from 3.1 passes
+- [x] 3.3 Add failing tests that `slsk.rename_user_pattern` moves the album list between patterns under `completed[username]` and leaves `State.users` unchanged, and that `slsk.remove_completed` removes an album from whichever pattern list holds it and raises `click.ClickException` when no list holds it
+- [x] 3.4 Correct both `slsk` commands and confirm the tests from 3.3 pass
+- [x] 3.5 Mark record `0009` `Accepted (amended)` for the four commands whose signatures this group corrects — including `kindle_gcal.capture_`, which the record's list of violators omits — with an amendment block naming `0016` and what it changes, and update its index row
 - [ ] 3.6 Run `{gate}` including `make typecheck`, and commit this group
 
 ## 4. Run plugins off the API event loop

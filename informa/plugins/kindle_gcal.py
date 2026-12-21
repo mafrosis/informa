@@ -322,5 +322,5 @@ def render_(plugin: InformaPlugin):
 
 
 @cli.command('capture')
-def capture_():
+def capture_(plugin: InformaPlugin):  # noqa: ARG001
     asyncio.run(capture())

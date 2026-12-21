@@ -504,15 +504,15 @@ def history(plugin: InformaPlugin):
 
 @cli.command
 @click.argument('order')
-def parse(order: int):
+def parse(plugin: InformaPlugin, order: str):  # noqa: ARG001
     '''
     Parse a single order and display the wines
 
     \b
     ORDER   A single TOB order number
     '''
-    msgs = cast('list[Message]', check_for_email(str(order)))
-    if msg := next(iter(msgs), None):
+    msgs = check_for_email(order)
+    if msg := next(iter(msgs or []), None):
         parsed_order = parse_email(cast('str', msg.html))
         if parsed_order is None:
             return

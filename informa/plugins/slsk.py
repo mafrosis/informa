@@ -318,13 +318,17 @@ def remove_completed(plugin: InformaPlugin, user: str, album: str):
     if user not in state.completed or not state.completed[user]:
         raise click.ClickException(f'User {user} has no completed albums')
 
-    if album not in state.completed[user]:
+    # Find whichever pattern list holds the album
+    matches = [(pattern, albums) for pattern, albums in state.completed[user].items() if album in albums]
+    if not matches:
         raise click.ClickException(f'Album {album} not found in completed list for {user}')
 
-    # Remove the album
-    state.completed[user].remove(album)  # type: ignore[attr-defined]  # corrected in group 3
+    pattern, albums = matches[0]
+    albums.remove(album)
 
-    # Remove user entry if no completed albums remain
+    # Remove empty pattern, then user entry if no completed albums remain
+    if not albums:
+        del state.completed[user][pattern]
     if not state.completed[user]:
         del state.completed[user]
 
@@ -396,8 +400,8 @@ def rename_user_pattern(plugin: InformaPlugin, username: str, old_pattern: str, 
             click.echo(f' - {pat}')
         raise click.ClickException('Invalid pattern supplied')
 
-    # Pull the completed albums for old_pattern and reinsert with new_pattern
-    state.users[new_pattern] = state.completed[username].pop(old_pattern)  # type: ignore[assignment]  # corrected in group 3
+    # Move the completed albums for old_pattern to new_pattern for this user
+    state.completed[username][new_pattern] = state.completed[username].pop(old_pattern)
 
     # Persist changes
     plugin.write_state(state)

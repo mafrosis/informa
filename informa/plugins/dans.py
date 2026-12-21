@@ -202,11 +202,11 @@ def get_history(plugin: InformaPlugin) -> pd.DataFrame:
 
 
 @cli.command
-def stats():
+def stats(plugin: InformaPlugin):
     '''
     Show product stats
     '''
-    df = get_history()
+    df = get_history(plugin)
 
     # Aggregate max/min/median prices
     price_range = df.groupby(['name']).agg({'price': ['count', 'min', 'max', 'median']})
