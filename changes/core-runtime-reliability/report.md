@@ -5,14 +5,15 @@
 
 ## Where it stands
 
-propose ✓ · review-proposal Refine ✓ · implement 12/47 · review — · archive —
+propose ✓ · review-proposal Refine ✓ · implement 18/47 · review — · archive —
 
 ## Waiting on you
 
-Implementation is running; no input is required. Groups 1–3 are committed: the four contract
-records, the typecheck gate cleared (131 errors in 17 files, annotations only), the four broken
-CLI signatures fixed, and the two state-corrupting slsk commands corrected with tests. Record
-`0009` is amended. Group 4 moves plugin work off the API event loop.
+Implementation is running; no input is required. Groups 1–4 are committed: the four contract
+records, the typecheck gate cleared, the plugin CLI signatures and slsk state commands fixed, and
+plugins now run in Rocketry worker threads off the API event loop with no working-directory
+dependence. Records `0003`, `0005` and `0009` are amended. Group 5 is the CLI client/server
+contract.
 
 Two decisions stand as proposed, and reversing either changes one task group: the remote server
 stays the default when neither `--server` nor `INFORMA_SERVER` is given, and `run` stays a single
@@ -69,7 +70,12 @@ typecheck gate is green: 131 baseline errors in 17 files were cleared with annot
 narrowing only; no type-stub or typechecking package needed pinning. Group 3 fixed the four
 plugin-owned CLI signatures that took no plugin parameter (`dans.stats`, `tob.parse`,
 `f1torrents.get_torrents`, `kindle_gcal.capture_`), pinned by a walking test, and corrected the two
-slsk commands that corrupted state. Group 4 is next.
+slsk commands that corrupted state. Group 4 switched Rocketry to `execution='thread'` (pinned by a
+thread-identity test), removed `contextlib.chdir` and the literal `state` directory from
+`execute`/`write_state`, gave `slsk.fetch_user_file_listing` an explicit state directory for its
+cache, and made `kindle_gcal.main` await its screenshot. Records `0003` and `0005` are amended.
+One pre-existing order-dependent test (`test_execute_plugin_no_mqtt_when_sync`) was made
+self-contained along the way. Group 5 is next.
 
 The second proposal review follows below as the previous completed stage.
 
@@ -110,4 +116,5 @@ tool, so `tasks.md` is the sole record.
 | 2026-12-22 | review-proposal | Refine, second pass — 8 findings closed in artifacts; 8 groups, 47 tasks | d68bc5e |
 | 2026-12-22 | implement | group 1: four contract records written and indexed; 4/47 | 7cc5604 |
 | 2026-12-22 | implement | group 2: 131 mypy errors in 17 files cleared, no pins needed; 9/47 | fff661b |
-| 2026-12-22 | implement | group 3: four CLI signatures fixed, slsk state commands corrected, 0009 amended; 12/47 | (this commit) |
+| 2026-12-22 | implement | group 3: four CLI signatures fixed, slsk state commands corrected, 0009 amended; 12/47 | 4588857 |
+| 2026-12-22 | implement | group 4: thread execution, cwd removal, slsk cache dir, kindle capture awaited; 0003/0005 amended; 18/47 | (this commit) |

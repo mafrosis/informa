@@ -4,7 +4,14 @@ Date: 2026-12-22
 
 ## Status
 
-Accepted
+Accepted (amended)
+
+Amended by [0013](0013-run-plugins-off-the-api-event-loop.md): `InformaPlugin.execute` no longer
+changes the process working directory for `main`, and `write_state` no longer creates a literal
+`state` directory in the current working directory — `STATE_DIR` and `CONFIG_DIR` resolve to
+absolute paths instead. A relative `TEMPLATE_DIR` used from inside `main` consequently resolves
+beneath the server's working directory, not the state directory. The serialisation and format
+descriptions above stand.
 
 ## Context
 

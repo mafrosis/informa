@@ -1,5 +1,7 @@
+import asyncio
 import datetime
 import inspect
+import threading
 from unittest.mock import Mock, patch
 
 import pytest
@@ -37,7 +39,7 @@ class TestInformaInit:
     def test_rocketry_config(self, informa_app):
         '''Test Rocketry is configured correctly'''
         # Rocketry stores config in session.config
-        assert informa_app.rocketry.session.config.execution == 'async'
+        assert informa_app.rocketry.session.config.execution == 'thread'
         assert isinstance(informa_app.rocketry.session.config.timezone, ZoneInfo)
         assert informa_app.rocketry.session.config.cycle_sleep == 10
 
@@ -135,6 +137,48 @@ class TestApiDecorator:
 
         plugin = informa_app.plugins[mock_plugin_module.__name__]
         assert plugin.api == router
+
+
+class TestThreadExecution:
+    '''Scheduled plugin tasks run off the event-loop thread.
+
+    Fails without the Rocketry thread-execution setting: the task then records the calling
+    event-loop thread's own ident and the identities compare equal.
+    '''
+
+    @patch('informa.lib.plugin.InformaPlugin.__post_init__', return_value=None)
+    def test_task_runs_off_the_loop_thread(self, mock_post_init, informa_app, mock_plugin_module):
+        from informa.lib.plugin import InformaPlugin, InformaTask
+
+        ids = {}
+        done = threading.Event()
+
+        def test_task(plugin):
+            ids['task'] = threading.get_ident()
+            done.set()
+
+        plugin = InformaPlugin(mock_plugin_module)
+        plugin.tasks = [InformaTask(test_task, 'every 1 hours')]
+        plugin.enabled = False
+        informa_app.plugins[mock_plugin_module.__name__] = plugin
+
+        task_name = f'{mock_plugin_module.__name__}.test_task'
+        informa_app.enable_plugin(mock_plugin_module.__name__)
+        task = next(t for t in informa_app.rocketry.session.tasks if t.name == task_name)
+
+        async def run_task():
+            ids['loop'] = threading.get_ident()
+            await task.start_async()
+            # Wait for the task to complete, whichever thread it ran on
+            for _ in range(100):
+                if done.is_set():
+                    break
+                await asyncio.sleep(0.05)
+
+        asyncio.run(run_task())
+
+        assert done.is_set(), 'task never completed'
+        assert ids['task'] != ids['loop'], 'scheduled task ran on the event-loop thread'
 
 
 class TestEnablePlugin:

@@ -196,9 +196,9 @@ class InformaPlugin:
             return None
 
         try:
-            config_dir = os.environ.get('CONFIG_DIR', './config')
+            config_dir = pathlib.Path(os.environ.get('CONFIG_DIR', './config')).resolve()
 
-            with open(f'{config_dir}/{self.name}.yaml', encoding='utf8') as f:
+            with open(config_dir / f'{self.name}.yaml', encoding='utf8') as f:
                 data = yaml.load(f, Loader=yaml.Loader)  # noqa: S506
                 if not data:
                     return None
@@ -218,9 +218,9 @@ class InformaPlugin:
             StateJsonDecodeError: If the state JSON file is empty
         '''
         try:
-            state_dir = os.environ.get('STATE_DIR', './state')
+            state_dir = pathlib.Path(os.environ.get('STATE_DIR', './state')).resolve()
 
-            with open(f'{state_dir}/{self.name}.json', encoding='utf8') as f:
+            with open(state_dir / f'{self.name}.json', encoding='utf8') as f:
                 data = orjson.loads(f.read())
                 if not data:
                     raise StateJsonDecodeError
@@ -237,8 +237,6 @@ class InformaPlugin:
 
     def write_state(self, state: StateBase):
         'Persist plugin state to the filesystem'
-        if not os.path.exists('state'):
-            os.mkdir('state')
 
         def default(obj):
             '''
@@ -256,9 +254,10 @@ class InformaPlugin:
                 return list(obj)
             raise TypeError
 
-        state_dir = os.environ.get('STATE_DIR', './state')
+        state_dir = pathlib.Path(os.environ.get('STATE_DIR', './state')).resolve()
+        state_dir.mkdir(parents=True, exist_ok=True)
 
-        with open(f'{state_dir}/{self.name}.json', 'w', encoding='utf8') as f:
+        with open(state_dir / f'{self.name}.json', 'w', encoding='utf8') as f:
             f.write(orjson.dumps(state, default=default).decode())
 
     def setup_mqtt(self):
@@ -302,17 +301,11 @@ class InformaPlugin:
             # Reload config each time plugin runs
             config = self.load_config()
 
-            # Ensure state directory exists
-            state_dir = pathlib.Path(os.environ.get('STATE_DIR', './state'))
-            state_dir.mkdir(exist_ok=True)
-
-            # Change current working directory to the state directory
-            with contextlib.chdir(state_dir):
-                # Run plugin's decorated main function with or without config
-                if config is not None:
-                    ret = self.main_func(state, config)
-                else:
-                    ret = self.main_func(state)
+            # Run plugin's decorated main function with or without config
+            if config is not None:
+                ret = self.main_func(state, config)
+            else:
+                ret = self.main_func(state)
 
             # Handle misbehaving plugins (when main does not return a value)
             if ret is None:

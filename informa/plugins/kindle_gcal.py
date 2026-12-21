@@ -75,18 +75,16 @@ def run(plugin):
 
 
 def main(_: StateBase, config: Config) -> int:
-    tasks = set()
-
     # Fetch events
     events = fetch_calendar(config.gcal_id)
     if events is not None:
         # Render HTML calendar
         render(events)
 
-        # Capture calendar as JPEG via coroutine
-        t = asyncio.ensure_future(capture())
-        tasks.add(t)
-        t.add_done_callback(tasks.discard)
+        # Capture calendar as JPEG, running to completion so state is saved only once the
+        # screenshot exists (there is no running event loop to schedule onto under thread
+        # execution; see docs/decisions/0013)
+        asyncio.run(capture())
 
         return len(events)
     return 0

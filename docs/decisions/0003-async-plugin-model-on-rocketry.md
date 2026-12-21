@@ -4,7 +4,13 @@ Date: 2026-12-22
 
 ## Status
 
-Accepted
+Accepted (amended)
+
+Amended by [0013](0013-run-plugins-off-the-api-event-loop.md): scheduled synchronous plugin work
+no longer runs on the loop shared with uvicorn — Rocketry is configured `execution='thread'` and
+`TestInformaInit.test_rocketry_config` now pins that instead of async execution. The standing
+exception for `kindle_gcal.main` is also gone: it now completes `capture()` with `asyncio.run`
+before returning.
 
 ## Context
 

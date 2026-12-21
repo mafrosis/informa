@@ -287,10 +287,14 @@ class TestPluginExecution:
                     mock_mqtt.assert_called_once()
 
     def test_execute_plugin_no_mqtt_when_sync(self, test_plugin, temp_state_dir):
-        '''Test plugin doesn't publish to MQTT when running sync'''
+        '''Test plugin doesn't publish to MQTT when the logger is at DEBUG level'''
 
         def main_func(state: StateBase) -> int:
             return 3
+
+        # Mock the logger to have a proper level
+        test_plugin.logger = Mock()
+        test_plugin.logger.getEffectiveLevel.return_value = logging.DEBUG
 
         with patch.object(test_plugin, 'main_func', main_func):
             with patch.object(test_plugin, 'config_cls', None):
@@ -298,6 +302,28 @@ class TestPluginExecution:
                     test_plugin.execute()
 
                     mock_mqtt.assert_not_called()
+
+    def test_execute_keeps_working_directory(self, test_plugin, tmp_path, monkeypatch):
+        '''Test execute resolves the state directory absolutely and never changes the cwd.
+
+        Fails without the InformaPlugin.execute contract: main then observes the state directory
+        as the working directory instead of the caller's.
+        '''
+        monkeypatch.chdir(tmp_path)
+        seen = {}
+
+        def main_func(state: StateBase) -> int:
+            seen['cwd'] = Path.cwd()
+            return 1
+
+        with patch.dict(os.environ, {'STATE_DIR': 'state'}):
+            with patch.object(test_plugin, 'main_func', main_func):
+                with patch.object(test_plugin, 'config_cls', None):
+                    test_plugin.execute()
+
+        assert seen['cwd'] == tmp_path
+        assert (tmp_path / 'state' / 'informa.plugins.test_plugin.json').exists()
+        assert not (tmp_path / 'state' / 'state').exists()
 
 
 class TestMqttSetup:

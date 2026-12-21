@@ -42,7 +42,9 @@ class Informa:
         self.plugins = {}
         self.rocketry = Rocketry(
             config={
-                'execution': 'async',
+                # Scheduled plugin work runs in worker threads so the API event loop stays
+                # responsive; see docs/decisions/0013.
+                'execution': 'thread',
                 'timezone': ZoneInfo('Australia/Melbourne'),
                 'cycle_sleep': 10,
             }

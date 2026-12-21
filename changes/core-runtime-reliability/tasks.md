@@ -22,16 +22,16 @@
 - [x] 3.3 Add failing tests that `slsk.rename_user_pattern` moves the album list between patterns under `completed[username]` and leaves `State.users` unchanged, and that `slsk.remove_completed` removes an album from whichever pattern list holds it and raises `click.ClickException` when no list holds it
 - [x] 3.4 Correct both `slsk` commands and confirm the tests from 3.3 pass
 - [x] 3.5 Mark record `0009` `Accepted (amended)` for the four commands whose signatures this group corrects — including `kindle_gcal.capture_`, which the record's list of violators omits — with an amendment block naming `0016` and what it changes, and update its index row
-- [ ] 3.6 Run `{gate}` including `make typecheck`, and commit this group
+- [x] 3.6 Run `{gate}` including `make typecheck`, and commit this group
 
 ## 4. Run plugins off the API event loop
 
-- [ ] 4.1 Add a failing deterministic test that calls a task registered through `Informa.enable_plugin` with `start_async`, records `threading.get_ident()` in the task function and on the calling event-loop thread, and asserts they differ — rather than relying on sleeps or timing tolerances
-- [ ] 4.2 Set the Rocketry session execution to `thread` in `Informa.__init__`, update `TestInformaInit.test_rocketry_config` to pin the new execution, and confirm the test from 4.1 passes
-- [ ] 4.3 Add a failing test that `InformaPlugin.execute` with a relative `STATE_DIR` leaves the process working directory unchanged, writes state under the resolved directory and creates no nested `state` directory; then remove the `contextlib.chdir` call and the hardcoded directory creation from `execute` and `write_state`, resolving `STATE_DIR` and `CONFIG_DIR` to absolute paths where they are read
-- [ ] 4.4 Add a failing test that `slsk.fetch_user_file_listing` writes its cache file under the plugin's state directory regardless of the working directory; then give it the state directory as a parameter and write the cache there
-- [ ] 4.5 Add a failing test that `kindle_gcal.main` runs `capture` to completion before returning; then replace `asyncio.ensure_future` with `asyncio.run`
-- [ ] 4.6 Mark records `0003` and `0005` `Accepted (amended)` wherever this group makes a sentence in them false — including the record's note that `TestInformaInit.test_rocketry_config` pins async execution — with an amendment block naming `0013` and what it changes, and update their index rows
+- [x] 4.1 Add a failing deterministic test that calls a task registered through `Informa.enable_plugin` with `start_async`, records `threading.get_ident()` in the task function and on the calling event-loop thread, and asserts they differ — rather than relying on sleeps or timing tolerances
+- [x] 4.2 Set the Rocketry session execution to `thread` in `Informa.__init__`, update `TestInformaInit.test_rocketry_config` to pin the new execution, and confirm the test from 4.1 passes
+- [x] 4.3 Add a failing test that `InformaPlugin.execute` with a relative `STATE_DIR` leaves the process working directory unchanged, writes state under the resolved directory and creates no nested `state` directory; then remove the `contextlib.chdir` call and the hardcoded directory creation from `execute` and `write_state`, resolving `STATE_DIR` and `CONFIG_DIR` to absolute paths where they are read
+- [x] 4.4 Add a failing test that `slsk.fetch_user_file_listing` writes its cache file under the plugin's state directory regardless of the working directory; then give it the state directory as a parameter and write the cache there
+- [x] 4.5 Add a failing test that `kindle_gcal.main` runs `capture` to completion before returning; then replace `asyncio.ensure_future` with `asyncio.run`
+- [x] 4.6 Mark records `0003` and `0005` `Accepted (amended)` wherever this group makes a sentence in them false — including the record's note that `TestInformaInit.test_rocketry_config` pins async execution — with an amendment block naming `0013` and what it changes, and update their index rows
 - [ ] 4.7 Run `{gate}` including `make typecheck`, and commit this group
 
 ## 5. CLI client/server contract

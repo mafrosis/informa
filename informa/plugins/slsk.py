@@ -59,6 +59,7 @@ def get_client() -> SlskdClient:
 
 
 def main(state: State, config: Config) -> int:
+    state_dir = pathlib.Path(os.environ.get('STATE_DIR', './state')).resolve()
     # Load configured users into plugin state
     for username in config.users:
         if username not in state.users:
@@ -78,7 +79,7 @@ def main(state: State, config: Config) -> int:
 
     for user in state.users.values():
         # Browse and cache files for configured users
-        df = fetch_user_file_listing(user)
+        df = fetch_user_file_listing(user, state_dir)
 
         if df is None:
             continue
@@ -159,7 +160,7 @@ def slskd_ca_context(func):
 
 
 @slskd_ca_context
-def fetch_user_file_listing(user: User) -> pl.DataFrame | None:
+def fetch_user_file_listing(user: User, state_dir: pathlib.Path) -> pl.DataFrame | None:
     '''
     Fetch and process user's file listing from Soulseek using slskd API
 
@@ -217,9 +218,11 @@ def fetch_user_file_listing(user: User) -> pl.DataFrame | None:
 
     df = pl.DataFrame(entries)
     if not df.is_empty():
-        df.write_ipc(f'{user.username}.feather')
+        cache_path = state_dir / f'{user.username}.feather'
+        state_dir.mkdir(parents=True, exist_ok=True)
+        df.write_ipc(cache_path)
         user.date_fetched = now_au
-        user.cached_path = str(pathlib.Path(f'{user.username}.feather').absolute())
+        user.cached_path = str(cache_path.absolute())
 
     logger.debug('Found %d directories, %d files', df.height, total_files)
     return df

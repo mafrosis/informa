@@ -87,3 +87,25 @@ class TestRenameUserPattern:
 
         state = slsk_plugin.load_state()
         assert state.completed['u'] == {'pat': ['a']}
+
+
+class TestFetchUserFileListing:
+    '''slsk.fetch_user_file_listing writes its cache under the plugin's state directory
+
+    Fails without the slsk cache contract: the cache file lands in the process working directory
+    instead of the directory given as a parameter.
+    '''
+
+    def test_writes_cache_under_state_dir(self, tmp_path, monkeypatch):
+        cache_dir = tmp_path / 'cache'
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv('SLSKD_API_KEY', 'x')
+        browse_result = {'directories': [{'name': 'C:/music/Artist - Album', 'files': [{'filename': '01.mp3'}]}]}
+
+        with patch('informa.plugins.slsk.get_client') as mock_client:
+            mock_client.return_value.users.browse.return_value = browse_result
+            df = slsk.fetch_user_file_listing(slsk.User('u'), cache_dir)
+
+        assert df is not None and not df.is_empty()
+        assert (cache_dir / 'u.feather').exists()
+        assert not (tmp_path / 'u.feather').exists()
