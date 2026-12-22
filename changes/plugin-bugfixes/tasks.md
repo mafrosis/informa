@@ -26,9 +26,9 @@
 
 ## 5. kindle_gcal
 
-- [ ] 5.1 Add a failing test that the capture URL is built from `INFORMA_URL` with the `http://localhost:3000` default, rather than hardcoded
-- [ ] 5.2 Extract a `capture_url` helper used by `capture` and confirm the test from 5.1 passes
-- [ ] 5.3 Run `{gate}` including `make typecheck`, and commit this group
+- [x] 5.1 Add a failing test that the capture URL is built from `INFORMA_URL` with the `http://localhost:3000` default, rather than hardcoded
+- [x] 5.2 Extract a `capture_url` helper used by `capture` and confirm the test from 5.1 passes
+- [x] 5.3 Run `{gate}` including `make typecheck`, and commit this group
 
 ## 6. f1torrents
 

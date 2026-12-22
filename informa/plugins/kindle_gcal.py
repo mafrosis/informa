@@ -178,6 +178,17 @@ def render(events: list[Event]):
         f.write(html)
 
 
+def capture_url() -> str:
+    '''
+    Build the URL the capture browser loads, from INFORMA_URL
+
+    Returns:
+        The /kindle-gcal/html URL
+    '''
+    base = os.environ.get('INFORMA_URL', 'http://localhost:3000')
+    return f'{base}/kindle-gcal/html'
+
+
 async def capture():
     '''
     Capture a JPG of the rendered HTML calendar. Required to run async to support using Playwright
@@ -188,7 +199,7 @@ async def capture():
     async with async_playwright() as p:
         browser = await p.chromium.launch()  # Or firefox, webkit
         page = await browser.new_page()
-        await page.goto('http://localhost:3000/kindle-gcal/html')  # Served by Fast API below
+        await page.goto(capture_url())
         await page.set_viewport_size({'height': 1024, 'width': 758})
         await page.screenshot(path=f'{tmpdir}/informa-kindle-gcal.png')
         await browser.close()
