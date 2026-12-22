@@ -761,6 +761,27 @@ class TestResponseValidation:
             self._post(test_plugin, 'text')
 
 
+class TestLocalDispatchParity:
+    '''In-process dispatch reports HTTPException detail like a remote 404, not a traceback
+
+    Fails without the local HTTPException mapping: the error message degrades to the exception
+    class name. This is the parity the mp3 art command previously exercised before it learned to
+    print a URL.
+    '''
+
+    def test_local_http_exception_detail_matches_remote(self, test_plugin):
+        @click.command('boom')
+        def boom(plugin):
+            raise HTTPException(status_code=404, detail='Path not found')
+
+        boom.inner_callback = boom.callback
+        wrapped = test_plugin.wrap_cli(boom)
+        test_plugin.local = True
+
+        with pytest.raises(click.ClickException, match='Path not found'):
+            wrapped.callback()
+
+
 class TestCliHandler:
     '''InformaPlugin.cli_handler maps command failures to HTTP status codes with output preserved
 

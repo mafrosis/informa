@@ -73,7 +73,7 @@ def run(plugin):
     plugin.execute()
 
 
-def main(state: State) -> int | None:
+def main(state: State) -> int:
     gsuite_creds = os.environ.get('GSUITE_OAUTH_CREDS')
     if not gsuite_creds:
         logger.error('No Google service account credentials')

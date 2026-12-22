@@ -5,12 +5,13 @@
 
 ## Where it stands
 
-propose ✓ · review-proposal Refine ✓ · implement 24/24 ✓ · review — · archive —
+propose ✓ · review-proposal Refine ✓ · implement 24/24 ✓ · review 1: Approved with fixes applied · archive ✓
 
 ## Waiting on you
 
-Nothing — implementation is complete and every gate is green. Run `/wf-review` next; the
-recommendation below scopes it.
+Nothing — Review 1 returned **Approved with fixes applied**: all five findings were test-only or
+cleanup and are closed in this round's commit. The gate is green (223 tests) and the change is
+archived.
 
 ## Decisions and trade-offs
 
@@ -53,6 +54,32 @@ apply to this commit, which touches no Python; they were green at the close of
 `core-runtime-reliability` (192 tests). The todo mirror was skipped: this harness has no
 `todowrite` tool, so `tasks.md` is the sole record.
 
+## Review 1 Complete: plugin-bugfixes
+
+**Verdict:** Approved with fixes applied
+**Findings:** 5 (Verification: 4, Cleanup: 1)
+**Fixed in this commit:** 5 (route A — strengthened TOB alarm-once plus its raised-exception case,
+the Kindle `capture()` integration test, the Tahbilk missing-title case, the restored local
+`HTTPException` parity test, and the narrowed `tob.main` annotation; gate green at 223 tests)
+**Tasks written:** 0 (route B)
+**Awaiting your decision:** 0 (route C)
+**Review-derived:** 0 of 5
+**Deferred:** 0
+**Grounding:** gate green; coverage not declared; 27 mutations, 23 red, and the 4 not-red were the
+findings closed here
+**Written:** review.md (Review 1) — 45 lines against design.md's 109
+
+## Archive Complete
+
+**Change:** plugin-bugfixes
+**Archived to:** changes/archive/2026-12-22-plugin-bugfixes/
+**Tasks:** 24/24
+**Review:** review.md present (Review 1, Approved with fixes applied, 0 findings remaining)
+**Decisions:** no new durable decision needs a record; `INFORMA_URL` follows `0010`'s model, and no
+accepted sentence was made false by these fixes.
+
+No warnings outstanding.
+
 ## Latest stage: Implementation Complete
 
 **Change:** plugin-bugfixes
@@ -85,4 +112,6 @@ legitimate contract update for the `mp3 art` command, which a scoped round shoul
 |---|---|---|---|
 | 2026-12-22 | propose | 3 artifacts written, 8 groups, 24 tasks | 80cec50 |
 | 2026-12-22 | review-proposal | Refine — 10 findings closed in artifacts; 8 groups, 24 tasks | 50d5652 |
-| 2026-12-22 | implement | 8 groups: all ten plugin defects fixed red-first; 24/24 | (this commit) |
+| 2026-12-22 | implement | 8 groups: all ten plugin defects fixed red-first; 24/24 | 0f025de |
+| 2026-12-22 | review | Approved with fixes applied — 5 test/cleanup findings closed in place | (this commit) |
+| 2026-12-22 | archive | moved to changes/archive/2026-12-22-plugin-bugfixes | (this commit) |

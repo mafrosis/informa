@@ -91,21 +91,46 @@ class TestMainAlarmOnce:
         return mock_alarm
 
     def test_alarms_once_per_message(self, temp_state_dir):
-        state = State()
-        self._main_with_failed_extraction(state)
-        self._main_with_failed_extraction(state)
+        '''The alarm fires once for a new failed message, and never again for the same id
 
-        assert state.failed_extractions == ['msg-1']
-        # The alarm fired exactly once across two runs of the same message
+        Fails without the once-per-message alarm: the first alarm mock was previously discarded
+        and only the parse_email→None path was exercised, so a missing first alarm or a missing
+        raised-NoExtractionError handler went unnoticed.
+        '''
+        state = State()
+        msg = Mock(id='msg-1', date='2026-01-01')
+
         with patch.dict(os.environ, {'GSUITE_OAUTH_CREDS': '/tmp/fake-creds.json'}):
             with patch('informa.plugins.tob.gspread.service_account', return_value=Mock()):
                 with patch('informa.plugins.tob.get_as_dataframe', return_value=pd.DataFrame()):
-                    with patch('informa.plugins.tob.check_for_email', return_value=[Mock(id='msg-1', date='x')]):
+                    with patch('informa.plugins.tob.check_for_email', return_value=[msg]):
                         with patch('informa.plugins.tob.parse_email', return_value=None):
                             with patch('informa.plugins.tob.raise_alarm') as mock_alarm:
                                 main(state)
+                                main(state)
 
-        assert mock_alarm.call_count == 0
+        assert mock_alarm.call_count == 1, f'expected one alarm across two runs, got {mock_alarm.call_count}'
+        assert state.failed_extractions == ['msg-1']
+
+    def test_alarms_once_on_raised_no_extraction_error(self, temp_state_dir):
+        '''The raised-NoExtractionError path also alarms exactly once per message
+
+        Fails without main's NoExtractionError handler: removing it left all tests green.
+        '''
+        state = State()
+        msg = Mock(id='msg-raised', date='2026-01-02')
+
+        with patch.dict(os.environ, {'GSUITE_OAUTH_CREDS': '/tmp/fake-creds.json'}):
+            with patch('informa.plugins.tob.gspread.service_account', return_value=Mock()):
+                with patch('informa.plugins.tob.get_as_dataframe', return_value=pd.DataFrame()):
+                    with patch('informa.plugins.tob.check_for_email', return_value=[msg]):
+                        with patch('informa.plugins.tob.parse_email', side_effect=NoExtractionError('nope')):
+                            with patch('informa.plugins.tob.raise_alarm') as mock_alarm:
+                                main(state)
+                                main(state)
+
+        assert mock_alarm.call_count == 1
+        assert state.failed_extractions == ['msg-raised']
 
 
 class TestHistoryEmpty:

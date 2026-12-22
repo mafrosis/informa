@@ -1,5 +1,5 @@
 import threading
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from informa.plugins import kindle_gcal
 
@@ -19,6 +19,54 @@ class TestCaptureUrl:
         monkeypatch.delenv('INFORMA_URL', raising=False)
 
         assert kindle_gcal.capture_url() == 'http://localhost:3000/kindle-gcal/html'
+
+
+class TestCaptureUsesUrl:
+    '''capture() loads the URL built from INFORMA_URL, not a hardcoded localhost:3000
+
+    Fails without the capture_url use: restoring a hardcoded page.goto left the helper tests green.
+    '''
+
+    def test_goto_receives_env_derived_url(self, tmp_path, monkeypatch):
+        import types
+
+        monkeypatch.setenv('INFORMA_URL', 'https://informa.example:8443')
+        gotos = []
+
+        class FakePage:
+            async def goto(self, url):
+                gotos.append(url)
+
+            async def set_viewport_size(self, size):
+                pass
+
+            async def screenshot(self, path):
+                pass
+
+        async def close():
+            pass
+
+        class FakeCM:
+            async def __aenter__(self):
+                async def launch():
+                    async def new_page():
+                        return FakePage()
+
+                    return types.SimpleNamespace(new_page=new_page, close=close)
+
+                return types.SimpleNamespace(chromium=types.SimpleNamespace(launch=launch))
+
+            async def __aexit__(self, *args):
+                pass
+
+        with patch('informa.plugins.kindle_gcal.async_playwright', return_value=FakeCM()):
+            with patch('informa.plugins.kindle_gcal.Image.open', return_value=Mock()):
+                with patch.object(kindle_gcal, 'get_tmpdir', return_value=str(tmp_path)):
+                    import asyncio
+
+                    asyncio.run(kindle_gcal.capture())
+
+        assert gotos == ['https://informa.example:8443/kindle-gcal/html']
 
 
 class TestMainCapture:

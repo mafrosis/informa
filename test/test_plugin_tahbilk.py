@@ -15,16 +15,20 @@ def test_request_failure_returns_zero(monkeypatch):
     assert query_cellar_releases(set()) == 0
 
 
-def test_products_missing_elements_are_skipped(monkeypatch):
-    '''Products missing their title or price elements are skipped instead of raising
+@pytest.mark.parametrize('missing', ['title', 'price'])
+def test_products_missing_elements_are_skipped(missing, monkeypatch):
+    '''Products missing title OR price are skipped instead of raising
 
-    Fails without the guard: the second product raises AttributeError on a missing price element.
+    Fails without the corresponding half of the guard: removing the title half previously left
+    both tests green.
     '''
+    bad = '' if missing == 'title' else '<h4>Wine Two</h4>'
+    price = '' if missing == 'price' else '<div class="wine-club-price"><span class="price">$10</span></div>'
     html = (
         '<html><body>'
         '<a class="product-info" href="/w1"><h4>Wine One</h4>'
         '<div class="wine-club-price"><span class="price">$10</span></div></a>'
-        '<a class="product-info" href="/w2"><h4>Wine Two</h4></a>'
+        f'<a class="product-info" href="/w2">{bad}{price}</a>'
         '</body></html>'
     )
     monkeypatch.setattr('informa.plugins.tahbilk.requests.get', Mock(return_value=Mock(text=html)))
