@@ -1,4 +1,3 @@
-import io
 import logging
 import os
 import tempfile
@@ -13,7 +12,7 @@ from transto.exceptions import MissingEnvVar
 from gmsa import Gmail
 from informa import app
 from informa.lib import PluginAdapter, StateBase, mailgun
-from informa.lib.utils import raise_alarm
+from informa.lib.utils import capture_plugin_logs, raise_alarm
 from transto import hsbc
 
 logger = PluginAdapter(logging.getLogger('informa'))
@@ -85,13 +84,12 @@ def process_statement(msg) -> bool:
             logger.debug('Saved attachment %s', msg.attachments[0].filename)
 
             # Run transto, capturing logs
-            log_stream = _capture_transto_logging()
+            with capture_plugin_logs('transto') as log_stream:
+                with open(fn, 'rb') as f:
+                    hsbc.cc(f)
 
-            with open(fn, 'rb') as f:
-                hsbc.cc(f)
-
-            # Send transto logs as an email
-            mailgun.send(logger, 'HSBC Statement imported', content=log_stream.getvalue())
+                # Send transto logs as an email
+                mailgun.send(logger, 'HSBC Statement imported', content=log_stream.getvalue())
 
             # Mark email as read
             msg.mark_as_read()
@@ -101,22 +99,6 @@ def process_statement(msg) -> bool:
         return False
     else:
         return True
-
-
-def _capture_transto_logging() -> io.StringIO:
-    '''
-    Add a handler to capture logging from transto
-
-    Returns:
-        Stream capturing the transto log output
-    '''
-    transto_logger = logging.getLogger('transto')
-    transto_logger.setLevel(logging.INFO)
-    log_stream = io.StringIO()
-    log_handler = logging.StreamHandler(log_stream)
-    log_handler.setLevel(logging.INFO)
-    transto_logger.addHandler(log_handler)
-    return log_stream
 
 
 @click.group(name='hsbc-statements')

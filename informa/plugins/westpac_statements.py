@@ -1,9 +1,6 @@
-import contextlib
-import io
 import logging
 import os
 import pathlib
-from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 import click
@@ -11,7 +8,7 @@ from transto.exceptions import MissingEnvVar
 
 from informa import app
 from informa.lib import PluginAdapter, StateBase, mailgun
-from informa.lib.utils import raise_alarm
+from informa.lib.utils import capture_plugin_logs, raise_alarm
 from transto import westpac
 
 logger = PluginAdapter(logging.getLogger('informa'))
@@ -70,7 +67,7 @@ def process_statement(pdf: pathlib.Path) -> bool:
         True if the statement was imported successfully
     '''
     try:
-        with capture_transto_logs() as log_stream, pdf.open('rb') as f:
+        with capture_plugin_logs('transto') as log_stream, pdf.open('rb') as f:
             westpac.cc(f)
 
         logger.info('Imported statement %s', pdf.name)
@@ -81,29 +78,6 @@ def process_statement(pdf: pathlib.Path) -> bool:
         return False
     else:
         return True
-
-
-@contextlib.contextmanager
-def capture_transto_logs() -> Iterator[io.StringIO]:
-    '''
-    Capture logging from transto, emitting the logs as a StringIO
-
-    Yields:
-        StringIO containing any transto log output
-    '''
-    transto_logger = logging.getLogger('transto')
-    transto_logger.setLevel(logging.INFO)
-
-    log_stream = io.StringIO()
-    log_handler = logging.StreamHandler(log_stream)
-    log_handler.setLevel(logging.INFO)
-
-    transto_logger.addHandler(log_handler)
-    try:
-        yield log_stream
-    finally:
-        # Always remove the handler, so repeated runs don't accumulate duplicates
-        transto_logger.removeHandler(log_handler)
 
 
 @click.group(name='westpac-statements')

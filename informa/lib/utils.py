@@ -1,9 +1,36 @@
+import contextlib
 import datetime
+import io
 import logging
 import traceback
+from collections.abc import Iterator
 from zoneinfo import ZoneInfo
 
 from informa.lib import mailgun
+
+
+@contextlib.contextmanager
+def capture_plugin_logs(name: str, level: int = logging.INFO) -> Iterator[io.StringIO]:
+    '''
+    Capture logs from a named logger, removing the handler when the context exits
+
+    Args:
+        name: Logger name to capture
+        level: Level to set the logger and handler to
+
+    Yields:
+        StringIO capturing the log output
+    '''
+    log = logging.getLogger(name)
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setLevel(level)
+    log.addHandler(handler)
+    log.setLevel(level)
+    try:
+        yield stream
+    finally:
+        log.removeHandler(handler)
 
 
 def now_aest() -> datetime.datetime:

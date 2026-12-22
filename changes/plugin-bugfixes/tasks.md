@@ -20,9 +20,9 @@
 
 ## 4. hsbc_statements and westpac_statements
 
-- [ ] 4.1 Add a failing test that capturing transto logs twice in one process leaves no duplicate handlers on the `transto` logger, and that `capture_plugin_logs` removes the handler it added even when the wrapped code raises
-- [ ] 4.2 Move the log-capture contextmanager to `informa.lib.utils.capture_plugin_logs`, use it from `hsbc_statements` in place of `_capture_transto_logging`, switch `westpac_statements`' own `capture_transto_logs` to it, and confirm the tests from 4.1 and the existing westpac suite pass
-- [ ] 4.3 Run `{gate}` including `make typecheck`, and commit this group
+- [x] 4.1 Add a failing test that capturing transto logs twice in one process leaves no duplicate handlers on the `transto` logger, and that `capture_plugin_logs` removes the handler it added even when the wrapped code raises
+- [x] 4.2 Move the log-capture contextmanager to `informa.lib.utils.capture_plugin_logs`, use it from `hsbc_statements` in place of `_capture_transto_logging`, switch `westpac_statements`' own `capture_transto_logs` to it, and confirm the tests from 4.1 and the existing westpac suite pass
+- [x] 4.3 Run `{gate}` including `make typecheck`, and commit this group
 
 ## 5. kindle_gcal
 
