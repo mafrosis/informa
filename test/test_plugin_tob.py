@@ -1,10 +1,127 @@
 import datetime
 import decimal
+import os
+import tempfile
 from unittest.mock import Mock, patch
 
 import pandas as pd
+import pytest
 
-from informa.plugins.tob import Order, OrderLine, Wine, extract_wines, merge_upstream, parse_email
+from informa.plugins.tob import (
+    NoExtractionError,
+    Order,
+    OrderLine,
+    State,
+    Wine,
+    cli,
+    extract_wines,
+    main,
+    merge_upstream,
+    parse_email,
+)
+
+
+def invoke(cmd, *args):
+    'Call the underlying callback, which Informa.configure_cli moves to inner_callback'
+    callback = getattr(cmd, 'inner_callback', cmd.callback)
+    return callback(*args)
+
+
+@pytest.fixture
+def temp_state_dir():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        with patch.dict(os.environ, {'STATE_DIR': tmpdir}):
+            yield tmpdir
+
+
+class TestMainGmailUnreachable:
+    '''main returns 0 when Gmail is unreachable, not a phantom count of 1
+
+    Fails without the nothing-to-do contract: a None return becomes 1 via the count fallback.
+    '''
+
+    def test_returns_zero_when_gmail_unreachable(self, temp_state_dir):
+        with patch.dict(os.environ, {'GSUITE_OAUTH_CREDS': '/tmp/fake-creds.json'}):
+            with patch('informa.plugins.tob.gspread.service_account', return_value=Mock()):
+                with patch('informa.plugins.tob.get_as_dataframe', return_value=pd.DataFrame()):
+                    with patch('informa.plugins.tob.check_for_email', return_value=None):
+                        assert main(State()) == 0
+
+
+class TestParseEmailMissingBody:
+    '''parse_email returns None when the email body is missing
+
+    Fails without the guard: selecting on the None body raises AttributeError.
+    '''
+
+    def test_missing_body_returns_none(self):
+        assert parse_email('<html><head></head></html>') is None
+
+
+class TestParseEmailNoExtraction:
+    '''parse_email returns None when an item extraction fails
+
+    Fails without the guard: NoExtractionError escapes the item loop.
+    '''
+
+    def test_no_extraction_error_returns_none(self, http_response):
+        html = http_response('tob_email_18260')
+
+        with patch('informa.plugins.tob.extract_wines', side_effect=NoExtractionError('nope')):
+            assert parse_email(html) is None
+
+
+class TestMainAlarmOnce:
+    '''main alarms once per message id for failed extractions, via failed_extractions state
+
+    Fails without the alarm-once contract: no alarm fires at all, or it repeats every run.
+    '''
+
+    def _main_with_failed_extraction(self, state):
+        msg = Mock(id='msg-1', date='2026-01-01')
+
+        with patch.dict(os.environ, {'GSUITE_OAUTH_CREDS': '/tmp/fake-creds.json'}):
+            with patch('informa.plugins.tob.gspread.service_account', return_value=Mock()):
+                with patch('informa.plugins.tob.get_as_dataframe', return_value=pd.DataFrame()):
+                    with patch('informa.plugins.tob.check_for_email', return_value=[msg]):
+                        with patch('informa.plugins.tob.parse_email', return_value=None):
+                            with patch('informa.plugins.tob.raise_alarm') as mock_alarm:
+                                main(state)
+
+        return mock_alarm
+
+    def test_alarms_once_per_message(self, temp_state_dir):
+        state = State()
+        self._main_with_failed_extraction(state)
+        self._main_with_failed_extraction(state)
+
+        assert state.failed_extractions == ['msg-1']
+        # The alarm fired exactly once across two runs of the same message
+        with patch.dict(os.environ, {'GSUITE_OAUTH_CREDS': '/tmp/fake-creds.json'}):
+            with patch('informa.plugins.tob.gspread.service_account', return_value=Mock()):
+                with patch('informa.plugins.tob.get_as_dataframe', return_value=pd.DataFrame()):
+                    with patch('informa.plugins.tob.check_for_email', return_value=[Mock(id='msg-1', date='x')]):
+                        with patch('informa.plugins.tob.parse_email', return_value=None):
+                            with patch('informa.plugins.tob.raise_alarm') as mock_alarm:
+                                main(state)
+
+        assert mock_alarm.call_count == 0
+
+
+class TestHistoryEmpty:
+    '''plugin tob history prints a message instead of raising on empty state
+
+    Fails without the guard: sorting an empty frame raises KeyError 'number'.
+    '''
+
+    def test_prints_message_on_empty_state(self, temp_state_dir, capsys):
+        from informa.lib.plugin import InformaPlugin
+
+        plugin = InformaPlugin(__import__('informa.plugins.tob', fromlist=['tob']))
+        state_cmd = cli.commands['history']
+        invoke(state_cmd, plugin)
+
+        assert 'No orders' in capsys.readouterr().out
 
 
 @patch('requests.get')

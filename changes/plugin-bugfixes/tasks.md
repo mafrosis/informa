@@ -8,9 +8,9 @@
 
 ## 2. tob
 
-- [ ] 2.1 Add failing tests that `tob.main` returns 0 when Gmail is unreachable (mocking `gspread.service_account` and `check_for_email`), that `parse_email` early-returns `None` when `#body_content_inner` is missing (the cast does not guard it), that an item-loop `NoExtractionError` returns `None`, and that `main` alarms only for message ids not already in the new `failed_extractions` state list — including both the raised-`NoExtractionError` and returned-`None` paths; plus a test that `plugin tob history` prints a message instead of raising on empty state
-- [ ] 2.2 Implement the guards: `main` returns 0 for unreachable Gmail, `parse_email` returns `None` on a missing body and on `NoExtractionError`, `main` raises the alarm only when `msg.id` is not already in `failed_extractions` and then appends it (state is persisted by `execute`), and `history` prints a message instead of raising on empty state; confirm the tests from 2.1 pass
-- [ ] 2.3 Run `{gate}` including `make typecheck`, and commit this group
+- [x] 2.1 Add failing tests that `tob.main` returns 0 when Gmail is unreachable (mocking `gspread.service_account` and `check_for_email`), that `parse_email` early-returns `None` when `#body_content_inner` is missing (the cast does not guard it), that an item-loop `NoExtractionError` returns `None`, and that `main` alarms only for message ids not already in the new `failed_extractions` state list — including both the raised-`NoExtractionError` and returned-`None` paths; plus a test that `plugin tob history` prints a message instead of raising on empty state
+- [x] 2.2 Implement the guards: `main` returns 0 for unreachable Gmail, `parse_email` returns `None` on a missing body and on `NoExtractionError`, `main` raises the alarm only when `msg.id` is not already in `failed_extractions` and then appends it (state is persisted by `execute`), and `history` prints a message instead of raising on empty state; confirm the tests from 2.1 pass
+- [x] 2.3 Run `{gate}` including `make typecheck`, and commit this group
 
 ## 3. mp3
 

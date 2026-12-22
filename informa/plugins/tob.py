@@ -65,6 +65,7 @@ class OrderLine:
 @dataclass
 class State(StateBase):
     orders: list[Order] = field(default_factory=list)
+    failed_extractions: list[str] = field(default_factory=list)
 
 
 @app.task('every 12 hours')
@@ -88,17 +89,23 @@ def main(state: State) -> int | None:
 
     msgs = check_for_email()
     if msgs is None:
-        return None
+        return 0
 
     order = None
+    msg = next(iter(msgs), None)
 
     try:
         # Parse the first order
-        if (msg := next(iter(msgs), None)) and (order := parse_email(cast('str', msg.html))) and order:
+        if msg and (order := parse_email(cast('str', msg.html))) and order:
             logger.info('Order %s found, with %s wines', order.number, len(order.wines))
             msg.mark_as_read()
-    except NoExtractionError:
+    except NoExtractionError as e:
+        logger.error('Email dated %s failed extraction: %s', getattr(msg, 'date', None), e)
+
+    # Alarm once per message; the email stays unread so a later fix can retry it
+    if msg is not None and order is None and msg.id not in state.failed_extractions:
         raise_alarm(logger, f'Email dated {getattr(msg, "date", None)} failed extraction')
+        state.failed_extractions.append(msg.id)
         return 0
 
     # Add a newly parsed order to the upstream history.
@@ -166,6 +173,11 @@ def parse_email(html: str) -> Order | None:
         IndexError: If the email structure is unexpected
     '''
     soup = bs4.BeautifulSoup(html, 'html.parser')
+
+    body = soup.select_one('#body_content_inner')
+    if body is None:
+        logger.error('No #body_content_inner found in email')
+        return None
 
     order = None
 
@@ -245,7 +257,7 @@ def parse_email(html: str) -> Order | None:
 
         create_indentifiers(order)
 
-    except (IndexError, TypeError, requests.RequestException) as e:
+    except (IndexError, TypeError, NoExtractionError, requests.RequestException) as e:
         logger.error('Failed to parse order items from email: %s (%s)', order.number, e)
         return None
 
@@ -497,7 +509,12 @@ def history(plugin: InformaPlugin):
     '''
     Show product stats
     '''
-    df = get_history(cast('State', plugin.load_state()))
+    state = cast('State', plugin.load_state())
+    if not state.orders:
+        click.echo('No orders')
+        return
+
+    df = get_history(state)
     df['date'] = pd.to_datetime(df['date'])
     pretty.dataframe(df)
 
