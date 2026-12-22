@@ -14,9 +14,9 @@
 
 ## 3. mp3
 
-- [ ] 3.1 Add failing tests that `get_mp3_album_art` returns a starlette `Response` carrying the embedded image bytes and the tag's MIME type (no temporary file, `folder.jpg` still served by `FileResponse`), that `find_album_path` matches an album name containing glob metacharacters via a per-character-class escape, and that the `art` CLI command prints the deterministic query-derived artwork URL rather than a Python object
-- [ ] 3.2 Implement the byte response, a glob-metacharacter escaper used by `find_album_path`, and the URL-printing `art` command (base64 of the query string, matching the `/mp3/art/` route's encoding); confirm the tests from 3.1 pass
-- [ ] 3.3 Run `{gate}` including `make typecheck`, and commit this group
+- [x] 3.1 Add failing tests that `get_mp3_album_art` returns a starlette `Response` carrying the embedded image bytes and the tag's MIME type (no temporary file, `folder.jpg` still served by `FileResponse`), that `find_album_path` matches an album name containing glob metacharacters via a per-character-class escape, and that the `art` CLI command prints the deterministic query-derived artwork URL rather than a Python object
+- [x] 3.2 Implement the byte response, a glob-metacharacter escaper used by `find_album_path`, and the URL-printing `art` command (base64 of the query string, matching the `/mp3/art/` route's encoding); confirm the tests from 3.1 pass
+- [x] 3.3 Run `{gate}` including `make typecheck`, and commit this group
 
 ## 4. hsbc_statements and westpac_statements
 

@@ -1,3 +1,4 @@
+import base64
 import os
 from unittest.mock import Mock, patch
 
@@ -412,10 +413,14 @@ class TestClientContract:
         mock_post.assert_not_called()
 
     def test_local_error_message_matches_remote(self, runner):
-        result = runner.invoke(cli, ['--local', 'plugin', 'mp3', 'art', 'zzz'])
+        # plugin-bugfixes changes `mp3 art` to print the artwork URL instead of raising, so
+        # HTTPException parity is now covered by test_local_disabled_run_refused and the
+        # TestCliHandler mapping tests; this asserts the new URL contract in local mode.
+        result = runner.invoke(cli, ['--local', 'plugin', 'mp3', 'art', 'Artist - Album'])
 
-        assert result.exit_code == 1
-        assert 'Error: Path not found' in result.output
+        assert result.exit_code == 0
+        expected = base64.b64encode(b'Artist - Album').decode('utf8')
+        assert f'https://informa.mafro.net/mp3/art/{expected}' in result.output
 
     @patch('informa.cli.requests.get')
     def test_local_env_var_is_ignored(self, mock_get, runner):
