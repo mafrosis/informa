@@ -102,6 +102,45 @@ class TestRenameUserPattern:
         assert state.completed['u'] == {'old': ['keep-old'], 'new': ['keep-new']}
 
 
+class TestMissingCache:
+    '''view_files and view_completed report a missing cache or entries instead of raising
+
+    Fails without the guards: view_files raises TypeError on a None cache path and
+    view_completed raises KeyError when the user has no completed entries.
+    '''
+
+    def test_view_files_no_cached_file(self, slsk_plugin, capsys):
+        write_state(slsk_plugin, {'u': slsk.User('u')}, {})
+
+        invoke(slsk.view_files, slsk_plugin, 'u')
+
+        assert 'No cached file' in capsys.readouterr().out
+
+    def test_view_completed_no_completed_entries(self, slsk_plugin, capsys):
+        write_state(slsk_plugin, {'u': slsk.User('u')}, {})
+
+        invoke(slsk.view_completed, slsk_plugin, 'u')
+
+        assert 'No completed downloads' in capsys.readouterr().out
+
+
+class TestNumAlbums:
+    '''An invalid SLSKD_NUM_ALBUMS falls back to 1, matching the documented default
+
+    Fails without the fallback contract: the except branch returned 2 while the default was 1.
+    '''
+
+    def test_invalid_env_falls_back_to_one(self, monkeypatch):
+        monkeypatch.setenv('SLSKD_NUM_ALBUMS', 'abc')
+
+        assert slsk._num_albums() == 1
+
+    def test_valid_env_is_used(self, monkeypatch):
+        monkeypatch.setenv('SLSKD_NUM_ALBUMS', '3')
+
+        assert slsk._num_albums() == 3
+
+
 class TestFetchUserFileListing:
     '''slsk.fetch_user_file_listing writes its cache under the plugin's state directory
 

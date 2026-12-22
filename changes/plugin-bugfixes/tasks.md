@@ -39,8 +39,8 @@
 ## 7. slsk
 
 - [ ] 7.1 Add failing tests that `view_files` reports a missing cache file instead of raising `TypeError` (distinct from its 'Unknown user' message), that `view_completed` handles a user with no `completed` entries instead of raising `KeyError`, and that an invalid `SLSKD_NUM_ALBUMS` falls back to 1
-- [ ] 7.2 Implement the cache guards and the fallback, and confirm the tests from 7.1 pass
-- [ ] 7.3 Run `{gate}` including `make typecheck`, and commit this group
+- [x] 7.2 Implement the cache guards and the fallback, and confirm the tests from 7.1 pass
+- [x] 7.3 Run `{gate}` including `make typecheck`, and commit this group
 
 ## 8. megadl, ha_releases and tahbilk
 

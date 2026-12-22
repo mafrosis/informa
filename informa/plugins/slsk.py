@@ -58,6 +58,19 @@ def get_client() -> SlskdClient:
     return SlskdClient('https://slsk.mafro.net', slskd_api_key)
 
 
+def _num_albums() -> int:
+    '''
+    Number of albums to download per run
+
+    Returns:
+        The configured count, or 1 when unset or invalid
+    '''
+    try:
+        return int(os.environ.get('SLSKD_NUM_ALBUMS', '1'))
+    except ValueError:
+        return 1
+
+
 def main(state: State, config: Config) -> int:
     state_dir = pathlib.Path(os.environ.get('STATE_DIR', './state')).resolve()
     # Load configured users into plugin state
@@ -71,11 +84,7 @@ def main(state: State, config: Config) -> int:
             del state.users[username]
 
     total = 0
-
-    try:
-        num_albums = int(os.environ.get('SLSKD_NUM_ALBUMS', '1'))
-    except ValueError:
-        num_albums = 2
+    num_albums = _num_albums()
 
     for user in state.users.values():
         # Browse and cache files for configured users
@@ -272,12 +281,17 @@ def view_files(plugin: InformaPlugin, user: str):
         print('Unknown user')
         return
 
+    cached_path = state.users[user].cached_path
+    if not cached_path:
+        print(f'No cached file for {user}')
+        return
+
     # Hide polars DataFrame header, display all rows, display full text
     pl.Config.set_tbl_hide_dataframe_shape(True)
     pl.Config.set_tbl_rows(-1)
     pl.Config.set_fmt_str_lengths(300)
 
-    df = pl.read_ipc(cast('str', state.users[user].cached_path))
+    df = pl.read_ipc(cast('str', cached_path))
     print(df.select(['folder_name', 'dir_path']))
 
 
@@ -295,7 +309,12 @@ def view_completed(plugin: InformaPlugin, user: str):
         print('Unknown user')
         return
 
-    for pattern, albums in state.completed[user].items():
+    entries = state.completed.get(user, {})
+    if not entries:
+        print(f'No completed downloads for {user}')
+        return
+
+    for pattern, albums in entries.items():
         pretty.table(albums, title=pattern, columns=('album',))
 
 
