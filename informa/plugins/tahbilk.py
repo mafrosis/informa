@@ -33,27 +33,33 @@ def run(plugin):
     plugin.execute()
 
 
-def main(state: State) -> int | None:
+def main(state: State) -> int:
     return query_cellar_releases(state.products_seen)
 
 
-def query_cellar_releases(products_seen: set[WineRelease]) -> int | None:
+def query_cellar_releases(products_seen: set[WineRelease]) -> int:
     try:
         resp = requests.get('https://www.tahbilk.com.au/tahbilk-museum-release', timeout=5)
     except requests.RequestException as e:
         logger.error('Failed loading Tahbilk website: %s', e)
-        return None
+        return 0
 
     soup = bs4.BeautifulSoup(resp.text, 'html.parser')
 
     found = 0
 
-    # Iterate all products
+    # Iterate all products, skipping any missing their title or price elements
     for product_info in soup.select('a.product-info'):
+        title = product_info.select_one('h4')
+        price_el = product_info.select_one('.wine-club-price .price')
+        if title is None or price_el is None:
+            logger.debug('Skipping product missing title or price: %s', product_info.attrs.get('href'))
+            continue
+
         wr = WineRelease(
-            title=cast('bs4.Tag', product_info.select_one('h4')).text,
+            title=title.text,
             url='https://www.tahbilk.com.au' + product_info.attrs['href'],
-            price=cast('bs4.Tag', product_info.select_one('.wine-club-price .price')).text,
+            price=price_el.text,
         )
 
         # Alert on anything not already seen

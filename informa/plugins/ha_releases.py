@@ -62,7 +62,8 @@ def fetch_ha_releases(last_release_seen: str | None) -> NewVersion | None:
     try:
         # Extract latest version
         version = soup.select('.release-date')[0].text.strip()
-    except:  # noqa: E722 bare-except
+    except Exception:  # noqa: BLE001
+        # A bare except would swallow Ctrl-C; anything else is a parse failure
         raise_alarm(logger, 'New HA version parse failed!')
         return None
 

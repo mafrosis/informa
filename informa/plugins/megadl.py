@@ -36,6 +36,11 @@ def main(state: State) -> int:
     Returns:
         Number of files downloaded, or 0 on failure
     '''
+    megadlz_dir = os.environ.get('MEGADLZ_DIR')
+    if not megadlz_dir:
+        logger.warning('MEGADLZ_DIR is not set; skipping')
+        return 0
+
     client = paramiko.client.SSHClient()
     client.set_missing_host_key_policy(paramiko.AutoAddPolicy())  # noqa: S507
     try:
@@ -48,7 +53,7 @@ def main(state: State) -> int:
         )
 
         # Run blocking command over SSH
-        _, stdout, _ = client.exec_command('cd {} && megadlz\n'.format(os.environ.get('MEGADLZ_DIR')))
+        _, stdout, _ = client.exec_command(f'cd {megadlz_dir} && megadlz\n')
         stdout.channel.set_combine_stderr(True)
         output = stdout.readlines()
 

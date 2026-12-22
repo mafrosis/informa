@@ -45,5 +45,5 @@
 ## 8. megadl, ha_releases and tahbilk
 
 - [ ] 8.1 Add failing tests that `megadl.main` warns and returns 0 without attempting an SSH connection when `MEGADLZ_DIR` is unset, that `ha_releases.fetch_ha_releases` returns `None` with `raise_alarm` patched when the page has no version element (no bare except), and that `tahbilk` returns 0 on request failure and skips products missing their title or price elements
-- [ ] 8.2 Implement the three guards and confirm the tests from 8.1 pass
-- [ ] 8.3 Run `{gate}` including `make typecheck`, and commit this group
+- [x] 8.2 Implement the three guards and confirm the tests from 8.1 pass
+- [x] 8.3 Run `{gate}` including `make typecheck`, and commit this group
