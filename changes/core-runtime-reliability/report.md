@@ -4,12 +4,12 @@
 
 ## Where it stands
 
-propose ✓ · review-proposal Refine ✓ · implement 55/55 ✓ · review 1: Changes required · archive —
+propose ✓ · review-proposal Refine ✓ · implement 55/55 ✓ · review 2: Approved · archive ✓
 
 ## Waiting on you
 
-Nothing — `R1.1`–`R1.8` are implemented with failing-test-first coverage and the gate is green
-(192 tests). Run `/wf-review` again to confirm Review 1's findings are genuinely fixed.
+Nothing — Review 2 returned **Approved**: all `R1.x` fixes were verified by mutation, the gate is
+green (192 tests), and no new findings remain. The change is archived.
 
 Two decisions stand as proposed, and reversing either changes one task group: the remote server
 stays the default when neither `--server` nor `INFORMA_SERVER` is given, and `run` stays a single
@@ -85,6 +85,28 @@ fix. Coverage remains undeclared, so no profile was produced.
 **Review, scoped to the R1.x fixes and their tests** — these are small, mutation-proven fixes to
 code the full review already covered, so a scoped round is sufficient rather than another whole
 pass.
+
+## Review 2 Complete: core-runtime-reliability
+
+**Verdict:** Approved
+**Findings:** 0 (Review 1's 8 tasks verified fixed by mutation)
+**Fixed in this commit:** 0 new findings
+**Tasks written:** 0
+**Awaiting your decision:** 0
+**Grounding:** gate green (192 tests); every R1.x guard removed, seen red, restored; coverage and
+invariants not declared; decisions directory consistent with `0013`–`0016`
+**Deferred:** the `dans` pruning form, unchanged — belongs to `plugin-bugfixes`
+
+## Archive Complete
+
+**Change:** core-runtime-reliability
+**Archived to:** changes/archive/2026-12-22-core-runtime-reliability/
+**Tasks:** 55/55
+**Review:** review.md present (Review 1: Changes required; Review 2: Approved)
+**Decisions:** `docs/decisions/0013`–`0016` accepted; `0003`–`0009` amended; `0010` and `0012`
+amended for documentation drift. No further record or amendment owed.
+
+No warnings outstanding.
 
 ## Review 1 Complete: core-runtime-reliability
 
@@ -201,4 +223,6 @@ tool, so `tasks.md` is the sole record.
 | 2026-12-22 | implement | group 7: lifecycle isolation; 0004/0006/0009 amended; 40/47 | a76d26e |
 | 2026-12-22 | implement | group 8: operator docs, records accepted; test plan written; 47/47 | e8dc906 |
 | 2026-12-22 | review | Changes required — 12 findings; 3 closed in place, R1.1–R1.8 tasked | 3ca8c9a |
-| 2026-12-22 | implement | R1.1–R1.8 fixed with red-first tests; gate green (192 tests) | (this commit) |
+| 2026-12-22 | implement | R1.1–R1.8 fixed with red-first tests; gate green (192 tests) | e6f4459 |
+| 2026-12-22 | review | Approved — all R1.x verified by mutation | (this commit) |
+| 2026-12-22 | archive | moved to changes/archive/2026-12-22-core-runtime-reliability | (this commit) |

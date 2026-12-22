@@ -41,3 +41,15 @@
 ### Deferred — follow-up change
 
 - `informa/plugins/dans.py:121-124` — the history-pruning form keeps only items no older than `now + 400 days`, so old history is still never pruned. The form predates this change (commit `2a75a08`) and belongs in `plugin-bugfixes`; the proposal explicitly puts it out of scope here. Not tasked in this change.
+
+## Review 2
+
+**Verdict:** Approved — every `R1.x` finding from Review 1 is genuinely fixed; nothing further to act on.
+
+### Grounding
+
+- **Gate:** `make lint`, `make check`, `make test` (192 passed) and `make typecheck` (25 source files clean) all pass.
+- **R1.x judged by mutation, not by checkbox:** each guard was removed or inverted, the relevant test went red, and the file was restored — ordering test red when publication precedes the write again; failure-mode tests red when the `OSError`/`UnicodeError`/`DecimalException` clauses are dropped; lock test red when `add_torrents` no longer uses the lock; Westpac default test red when the relative default returns; timeout, scoping and response-validation tests red when their guards are removed (6 failures); slsk collision test red when the guard is removed. Final `git status --short` matches the tree at round start except for the user's own unrelated files.
+- **No new instances of either class:** the new `execution_lock` property and the response envelope both have red-first tests; the initial method-call misuse of the property was itself caught by the lock test and corrected, with the test left in place.
+- **Coverage:** not declared in `PROJECT.md`; no profile produced. **Invariants:** not declared. **Decisions directory:** the fixes bring the code back in line with `0013`–`0016`; no new durable decision needs a record.
+- **Findings this round:** none. **Route C:** none. **Deferred:** the `dans` pruning form remains deferred to `plugin-bugfixes`, unchanged from Review 1.
