@@ -35,8 +35,9 @@ edge; changing alert windows or schedules; the `dans` stats output format.
 2. **`tob` distinguishes "nothing to do" from "processed".** `main` returns 0 when Gmail is
    unreachable; `parse_email` returns `None` when the body is missing or extraction fails, and
    `main` alarms only when the message id is not already in the new `failed_extractions` state
-   list, then records it. The email stays unread so a later fix can retry it, without an alarm
-   every 12 hours. *Alternative rejected*: marking failed messages read — loses the email.
+   list, then records it — whether the failure arrives as a raised `NoExtractionError` or a `None`
+   result. The email stays unread so a later fix can retry it, without an alarm every 12 hours.
+   *Alternative rejected*: marking failed messages read — loses the email.
 3. **`mp3` serves artwork from bytes and escapes glob metacharacters.** The endpoint returns a
    `Response` with the image bytes and the tag's MIME type instead of a file inside a
    `TemporaryDirectory` that is closed before Starlette reads it; album-name globbing wraps each
