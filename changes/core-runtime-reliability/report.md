@@ -4,12 +4,14 @@
 
 ## Where it stands
 
-propose ✓ · review-proposal Refine ✓ · implement 47/47 ✓ · review — · archive —
+propose ✓ · review-proposal Refine ✓ · implement 47/55 · review 1: Changes required · archive —
 
 ## Waiting on you
 
-Nothing — implementation is complete and every gate is green. Run `/wf-review` next; the
-recommendation below scopes it.
+Nothing — Review 1 is committed with verdict **Changes required**. Run `/wf-implement` next to
+close `R1.1`–`R1.8` (production fixes with failing tests). Three route-A items were closed in this
+round's commit: the temp-file cleanup test, the scheduled-`main` walking test, and the record
+corrections for `0010`, `0012` and `0014`.
 
 Two decisions stand as proposed, and reversing either changes one task group: the remote server
 stays the default when neither `--server` nor `INFORMA_SERVER` is given, and `run` stays a single
@@ -58,6 +60,22 @@ does not cancel work already running on the server.
 - [review-proposal] A failed plugin import rolls back its partial `InformaPlugin` registration — a decorator can run before the module raises, and leaving it would produce a broken enabled-looking entry
 - [review-proposal] The thread-execution test compares `threading.get_ident()` on the task and loop threads — over sleeps and timing tolerances, which would be flaky and measure the property only indirectly
 - [review-proposal] MQTT uses paho's `connect_timeout` and `wait_for_publish(timeout=...)` with its network loop managed in `finally`, and `MQTT_HOST` applies to `setup_mqtt` too — the pinned client exposes both bounds, and one configurable host must cover every publish path
+
+## Review 1 Complete: core-runtime-reliability
+
+**Verdict:** Changes required
+**Findings:** 12 (Proposal/correctness: 8, Verification: 2, Docs: 3 — one further finding deferred)
+**Fixed in this commit:** 3 (route A — temp-file cleanup test and scheduled-`main` walking test,
+both mutation-proven red; record corrections for `0010`, `0012` and `0014`, gate green)
+**Tasks written:** 8 (route B — `R1.1`–`R1.8`, production fixes with failing tests)
+**Awaiting your decision:** 0 (route C)
+**Review-derived:** 1 of 12 (the `dans` pruning form, from an earlier session — deferred to
+`plugin-bugfixes`, not user-observable in this change)
+**Deferred:** 1 (structural cleanup; neither fixed nor tasked)
+**Grounding:** gate green; coverage not declared; 10 guards mutated, 2 more red-proofs added here
+**Written:** review.md (Review 1) — 57 lines against design.md's 236
+
+The implement-stage summary follows below as the previous completed stage.
 
 ## Latest stage: Implementation Complete
 
@@ -156,4 +174,5 @@ tool, so `tasks.md` is the sole record.
 | 2026-12-22 | implement | group 5: CLI client/server contract; 0004/0007 amended; 28/47 | 5d2acc5 |
 | 2026-12-22 | implement | group 6: durable state; 0005/0006/0008 amended; 34/47 | a8c897c |
 | 2026-12-22 | implement | group 7: lifecycle isolation; 0004/0006/0009 amended; 40/47 | a76d26e |
-| 2026-12-22 | implement | group 8: operator docs, records accepted; test plan written; 47/47 | (this commit) |
+| 2026-12-22 | implement | group 8: operator docs, records accepted; test plan written; 47/47 | e8dc906 |
+| 2026-12-22 | review | Changes required — 12 findings; 3 closed in place, R1.1–R1.8 tasked | (this commit) |

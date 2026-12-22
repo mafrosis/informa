@@ -289,6 +289,17 @@ class TestPluginCliSignature:
 
         assert offenders == [], f'Commands without InformaPlugin as first parameter: {offenders}'
 
+    def test_scheduled_plugins_define_main(self):
+        '''Every plugin with scheduled tasks defines main
+
+        Fails without the Informa.configure_cli contract: a scheduled mainless plugin then passes
+        this walker and its run command is registered, contradicting record 0016.
+        '''
+        from informa import app
+
+        missing = [name for name, plugin in app.plugins.items() if plugin.tasks and getattr(plugin.module, 'main', None) is None]
+        assert missing == [], f'Scheduled plugins without main: {missing}'
+
 
 def admin_list_response():
     return {

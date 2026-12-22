@@ -4,7 +4,12 @@ Date: 2026-12-22
 
 ## Status
 
-Accepted
+Accepted (amended)
+
+Amended by [0013](0013-run-plugins-off-the-api-event-loop.md): `InformaPlugin.execute` no longer
+changes the process working directory, so the sentence above saying it reloads config "before
+changing directory" no longer describes the mechanism. Config is still reloaded on every
+execution, and directories resolve to absolute paths.
 
 ## Context
 

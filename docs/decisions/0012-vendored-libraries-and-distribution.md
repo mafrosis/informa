@@ -4,7 +4,11 @@ Date: 2026-12-22
 
 ## Status
 
-Accepted
+Accepted (amended)
+
+Amended by the operator documentation of `core-runtime-reliability` (commit `e8dc906`): the
+README's Operating section now documents the `uv tool` installation procedure and its snapshot
+caveat, so the sentence above saying no such procedure is documented no longer holds.
 
 ## Context
 

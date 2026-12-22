@@ -21,9 +21,10 @@ and `run` can return HTTP 200 with no output even when the plugin failed.
   `LOCAL` environment variable is replaced by an explicit root `--local` flag for in-process
   development.
 - Requests use a root `--timeout` of 15 seconds by default. The lib-owned `run` command has its own
-  `--timeout`, defaulting to 600 seconds. These are transport-only values: the run option uses
-  `expose_value=False` and dispatch reads it from Click context, so no timeout reaches a plugin
-  callback's kwargs. A client timeout does not cancel server work.
+  `--timeout`, defaulting to 600 seconds. These are transport-only values: the run option is
+  exposed normally and dispatch pops `timeout` from the callback kwargs before anything else, so
+  no timeout reaches a plugin callback or the request JSON body. A client timeout does not cancel
+  server work.
 - Successful responses retain `CliResponse(output=...)`. Errors return a `JSONResponse` containing
   `output` and `detail`: Click usage errors map to 400, `AppError` and dataclasses
   `ValidationError` to 422, `PluginAlreadyRunning` and `PluginDisabled` to 409, and unexpected

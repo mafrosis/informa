@@ -368,6 +368,23 @@ class TestAtomicWriteState:
 
         assert json.loads(state_file.read_text())['last_count'] == 9
 
+    def test_failure_after_temp_file_creation_preserves_state_and_cleans_up(self, test_plugin, temp_state_dir):
+        '''A failure after the temp file is created preserves previous state and removes the temp file
+
+        Fails without the temp-file cleanup: removing the finally-unlink leaves a *.tmp file behind
+        (the pre-existing atomic-write test only fails before temp-file creation).
+        '''
+        state_file = Path(temp_state_dir) / 'informa.plugins.test_plugin.json'
+        original = '{"last_run": null, "last_count": 3}'
+        state_file.write_text(original)
+
+        with patch('informa.lib.plugin.os.replace', side_effect=OSError('disk full')):
+            with pytest.raises(OSError, match='disk full'):
+                test_plugin.write_state(StateBase(last_count=9))
+
+        assert state_file.read_text() == original
+        assert not list(Path(temp_state_dir).glob('*.tmp'))
+
 
 class TestInvalidState:
     '''A state file that cannot be read is an error of its own plugin

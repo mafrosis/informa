@@ -57,9 +57,9 @@ moment.
 | [0007](0007-cli-as-http-client-of-the-server.md) | CLI as an HTTP client of the server | Accepted (amended) |
 | [0008](0008-alarms-and-telemetry.md) | Alarms and telemetry | Accepted (amended) |
 | [0009](0009-plugin-authoring-contract.md) | Plugin authoring contract | Accepted (amended) |
-| [0010](0010-configuration-and-secrets.md) | Configuration and secrets | Accepted |
+| [0010](0010-configuration-and-secrets.md) | Configuration and secrets | Accepted (amended) |
 | [0011](0011-deployment-and-network-trust-model.md) | Deployment and network trust model | Accepted |
-| [0012](0012-vendored-libraries-and-distribution.md) | Vendored libraries and distribution | Accepted |
+| [0012](0012-vendored-libraries-and-distribution.md) | Vendored libraries and distribution | Accepted (amended) |
 | [0013](0013-run-plugins-off-the-api-event-loop.md) | Run plugins off the API event loop | Accepted |
 | [0014](0014-cli-client-server-contract.md) | Define the CLI client/server contract | Accepted |
 | [0015](0015-server-owned-durable-plugin-state.md) | Server-owned, durable plugin state | Accepted |

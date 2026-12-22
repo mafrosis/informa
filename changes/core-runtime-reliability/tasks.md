@@ -50,8 +50,8 @@
 ## 6. Durable, server-owned plugin state
 
 - [x] 6.1 Add a failing test that `InformaPlugin.write_state` replaces the state file via a temporary file in the same directory, leaving the previous file intact and no temporary file behind when the write fails
-- [ ] 6.2 Implement the atomic write and confirm the test from 6.1 passes
-- [ ] 6.3 Add a failing test that a refused MQTT connection does not prevent `write_state` from completing and is logged as a warning, and that a broker which accepts no connection within a bounded wait cannot hang the task; then publish to MQTT after the state write using paho's `connect_timeout` and `wait_for_publish(timeout=...)` with its network loop started and stopped in `finally`, read the broker host from `MQTT_HOST` in both the publish helper and `setup_mqtt`, and rename `test_execute_plugin_no_mqtt_when_sync` to name the DEBUG-level condition it actually tests
+- [x] 6.2 Implement the atomic write and confirm the test from 6.1 passes
+- [x] 6.3 Add a failing test that a refused MQTT connection does not prevent `write_state` from completing and is logged as a warning, and that a broker which accepts no connection within a bounded wait cannot hang the task; then publish to MQTT after the state write using paho's `connect_timeout` and `wait_for_publish(timeout=...)` with its network loop started and stopped in `finally`, read the broker host from `MQTT_HOST` in both the publish helper and `setup_mqtt`, and rename `test_execute_plugin_no_mqtt_when_sync` to name the DEBUG-level condition it actually tests
 - [x] 6.4 Add a failing test that a state file with invalid JSON syntax raises `StateJsonDecodeError` naming the plugin and file instead of silently initialising fresh state, that a schema-invalid file does the same, and that importing `informa.cli`, listing plugins and loading every other plugin still succeed; then remove the state read from `InformaPlugin.__post_init__`, add `refresh_metadata` to read `last_run` and `last_count` on demand for `plugin_list` and after a successful `execute`, and update the fixtures in `test_plugin.py` that patch `__post_init__`
 - [x] 6.5 Add a failing test that a second `InformaPlugin.execute` on the same plugin while one is running raises `PluginAlreadyRunning`, and that the CLI surface reports it as 409; then add the per-plugin lock and the exception, subclassing `AppError`
 - [x] 6.6 Mark records `0005`, `0006` and `0008` `Accepted (amended)` wherever this group makes a sentence in them false — the silent reset on invalid JSON, the eager state load at plugin construction, and publication before the state write — with an amendment block naming `0015` and what it changes, update their index rows, and review the MQTT test named in `0008` as misnamed
@@ -63,13 +63,24 @@
 - [x] 7.2 Add failing tests that disabling then re-enabling `kindle_gcal` three times leaves exactly one copy of each of its routes, and that disabling a plugin whose API prefix is a prefix of another plugin's router removes none of the other plugin's routes; then record the routes `enable_plugin` adds on the plugin and remove those objects in `disable_plugin`
 - [x] 7.3 Add a failing test that `run` and `last-run` are absent from a plugin without `main` (such as `mp3`) and that a command failing the parameter check is dropped with a logged error; then implement both in `Informa.configure_cli`
 - [x] 7.4 Mark records `0004`, `0006` and `0009` `Accepted (amended)` wherever this group makes a sentence in them false, with an amendment block naming `0016` and what it changes, and update their index rows
-- [ ] 7.5 Run `{gate}` including `make typecheck`, and commit this group
+- [x] 7.5 Run `{gate}` including `make typecheck`, and commit this group
 
 ## 8. Operator documentation and record acceptance
 
 - [x] 8.1 Add an operator section to `README.md`: choosing a server (`--server`, `INFORMA_SERVER`, the default), `--local`, `--timeout` and `run`'s timeout, that a client timeout does not cancel server work and a retry can report `PluginAlreadyRunning`, exit codes and error output, behaviour on a disabled plugin, `MQTT_HOST`, that remote command paths refer to the server, how to repair an unreadable state file including the `slsk` case, and that a `uv tool` CLI install is a snapshot which must be reinstalled to pick up these changes
 - [x] 8.2 Set records `0013`–`0016` to `Accepted` and update their rows in `docs/decisions/README.md`, checking that every standing record this change contradicted is marked amended
 - [x] 8.3 Run `{gate}`, and commit this group
+
+## Review 1 Findings
+
+- [ ] R1.1 Persist state before MQTT publication, with an ordering test that fails when publication precedes the write
+- [ ] R1.2 Convert all state read/decode/inflate failures to `StateJsonDecodeError`; test invalid decimals, invalid UTF-8 and I/O errors through `plugin_list`
+- [ ] R1.3 Serialize `f1torrents.add_torrents` through the per-plugin execution lock
+- [ ] R1.4 Resolve the Westpac statements directory absolutely after the chdir removal, with a relative-default test
+- [ ] R1.5 Handle paho `ValueError` and log publish timeouts; test both outcomes and persistence
+- [ ] R1.6 Restrict timeout removal to the lib-owned `run` command; test a custom callback with its own `timeout` argument
+- [ ] R1.7 Validate CLI response envelope shape and required fields; test `{}`, arrays and scalar JSON
+- [ ] R1.8 Reject `slsk.rename_user_pattern` onto an existing destination pattern, with a collision test
 
 ### Deviations from the plan
 
