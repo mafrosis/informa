@@ -21,6 +21,7 @@ from google.oauth2.service_account import Credentials
 from rocketry.conds import cron
 
 from informa import app
+from informa.exceptions import PluginRequiresConfigError
 from informa.lib import (
     ConfigBase,
     PluginAdapter,
@@ -35,6 +36,9 @@ logger = PluginAdapter(logging.getLogger('informa'))
 
 RTORRENT_HOST = '192.168.1.104'
 TEMPLATE_NAME = 'f1torrents.tmpl'
+
+# Bound on SCGI socket waits, so an unresponsive rtorrent cannot hang a task forever
+SCGI_TIMEOUT_S = 10
 
 RT_PRI_HIGH = 2
 RT_PRI_NORM = 1
@@ -89,7 +93,11 @@ def fetch_f1_calendar(plugin: InformaPlugin) -> dict[str, datetime.datetime] | N
         logger.error('Failed to authenticate to Google Calendar API')
         return None
 
-    config = cast('Config', plugin.load_config())
+    try:
+        config = cast('Config', plugin.load_config())
+    except PluginRequiresConfigError:
+        logger.error('No config file for %s; not fetching the F1 calendar', plugin.name)
+        return None
 
     try:
         events = gc.get_events(
@@ -168,7 +176,9 @@ def set_torrent_file_priorities(plugin):  # noqa: ARG001
             continue
 
         for i, file_data in enumerate(torrent_data['files']):
-            if '02' in file_data['filename']:
+            # Match the 02.Race / 02.Qualifying session parts, anchored so the year (2025) and
+            # round numbers (Round.20) never match
+            if re.search(r'(?:^|[./])02\.', file_data['filename']):
                 try:
                     pri = rt.get_file_priority(hash_id, i)
 
@@ -355,6 +365,7 @@ class SCGITransport(xmlrpc.client.Transport):
                 host, port = host.split(':')
                 addrinfo = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
                 sock = socket.socket(*addrinfo[0][:3])
+                sock.settimeout(SCGI_TIMEOUT_S)
                 sock.connect(addrinfo[0][4])
             else:
                 sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

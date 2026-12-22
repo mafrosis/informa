@@ -32,9 +32,9 @@
 
 ## 6. f1torrents
 
-- [ ] 6.1 Add failing tests that the priority rule marks only a `.02.` session-part file high priority and never marks files whose only `02` substring is inside `2025`, that `run` returns `None` without raising when the plugin config file is missing (mock `GoogleCalendar` so the code reaches `load_config`, and assert `PluginRequiresConfigError` is converted), and that the SCGI transport raises `socket.timeout` against an unresponsive local port with `SCGI_TIMEOUT_S` monkeypatched short
-- [ ] 6.2 Implement the `.02.` rule, the `PluginRequiresConfigError` guard in `fetch_f1_calendar`, and `sock.settimeout(SCGI_TIMEOUT_S)` in `SCGITransport.single_request`; confirm the tests from 6.1 pass
-- [ ] 6.3 Run `{gate}` including `make typecheck`, and commit this group
+- [x] 6.1 Add failing tests that the priority rule marks only a `.02.` session-part file high priority and never marks files whose only `02` substring is inside `2025`, that `run` returns `None` without raising when the plugin config file is missing (mock `GoogleCalendar` so the code reaches `load_config`, and assert `PluginRequiresConfigError` is converted), and that the SCGI transport raises `socket.timeout` against an unresponsive local port with `SCGI_TIMEOUT_S` monkeypatched short
+- [x] 6.2 Implement the `.02.` rule, the `PluginRequiresConfigError` guard in `fetch_f1_calendar`, and `sock.settimeout(SCGI_TIMEOUT_S)` in `SCGITransport.single_request`; confirm the tests from 6.1 pass
+- [x] 6.3 Run `{gate}` including `make typecheck`, and commit this group
 
 ## 7. slsk
 
