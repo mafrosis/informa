@@ -51,3 +51,23 @@ hatch run test:python -m pytest test/test_cli.py::TestClientContract -q
 ## Coverage
 
 `PROJECT.md` declares neither `{coverage}` nor `{coverage-gaps}`; no coverage profile was produced.
+
+## Review 1 fixes
+
+Targeted runs for the `R1.x` fixes (each was observed red before its fix):
+
+```bash
+hatch run test:python -m pytest test/test_plugin.py::TestMqttDurability::test_write_state_precedes_mqtt_publication -q
+hatch run test:python -m pytest test/test_plugin.py::TestStateFailureModes -q
+hatch run test:python -m pytest test/test_main.py::TestDirectStateTaskLock -q
+hatch run test:python -m pytest test/test_plugin_westpac_statements.py::test_main_default_dir_resolves_under_state_dir -q
+hatch run test:python -m pytest test/test_plugin.py::TestMqttDurability::test_publish_value_error_does_not_escape -q
+hatch run test:python -m pytest test/test_plugin.py::TestMqttDurability::test_publish_timeout_is_logged -q
+hatch run test:python -m pytest test/test_plugin.py::TestTimeoutScoping -q
+hatch run test:python -m pytest test/test_plugin.py::TestResponseValidation -q
+hatch run test:python -m pytest test/test_plugin_slsk.py::TestRenameUserPattern::test_collision_with_existing_pattern_rejected -q
+```
+
+`InformaPlugin.execution_lock` is a public property used as `with plugin.execution_lock:` (a
+property, not a method), so direct state-writing tasks serialise with `execute`.
+

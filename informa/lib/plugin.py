@@ -117,6 +117,11 @@ class InformaPlugin:
     def main_func(self):
         return self.module.main
 
+    @property
+    def execution_lock(self) -> threading.Lock:
+        'The lock serialising execute and direct state-writing tasks of this plugin'
+        return self._lock
+
     def get_class_attr(self, type_):
         '''
         Return the class type defined in the plugin, which inherits from `type_`
@@ -138,8 +143,11 @@ class InformaPlugin:
         '''
 
         def dispatch(**kwargs):
-            # run's --timeout is transport-only; pop it so it never reaches a callback
-            request_timeout = kwargs.pop('timeout', None) or self.request_timeout
+            request_timeout = self.request_timeout
+            if cli_command.name == 'run':
+                # Only the lib-owned run option is transport-only; a custom callback's own
+                # timeout argument must survive untouched
+                request_timeout = kwargs.pop('timeout', None) or self.request_timeout
 
             if self.local:
                 try:
@@ -175,6 +183,10 @@ class InformaPlugin:
                         else f'Invalid response from the server ({resp.text[:200]})'
                     )
                     raise click.ClickException(detail) from e
+
+                # A 2xx must carry the expected envelope, not merely parse as JSON
+                if not isinstance(body, dict) or 'output' not in body:
+                    raise click.ClickException(f'Invalid response from the server ({resp.text[:200] or "<empty>"})')
 
                 output = body.get('output') or ''
                 if resp.status_code >= HTTP_CLIENT_ERROR_MIN:
@@ -273,19 +285,22 @@ class InformaPlugin:
         state_dir = pathlib.Path(os.environ.get('STATE_DIR', './state')).resolve()
         state_path = state_dir / f'{self.name}.json'
 
+        decode_error: Exception | None = None
+        data: dict | list | None = None
         try:
             with open(state_path, encoding='utf8') as f:
                 raw = f.read()
         except FileNotFoundError:
             self.logger.debug('Empty state initialised for %s', self.name)
             return cast('StateBase', self.state_cls())
-
-        decode_error: Exception | None = None
-        data: dict | list | None = None
-        try:
-            data = orjson.loads(raw)
-        except orjson.JSONDecodeError as e:
+        except (OSError, UnicodeError) as e:
             decode_error = e
+
+        if decode_error is None:
+            try:
+                data = orjson.loads(raw)
+            except (orjson.JSONDecodeError, UnicodeError) as e:
+                decode_error = e
 
         if decode_error is None and not data:
             decode_error = ValueError('state file is empty')
@@ -293,7 +308,7 @@ class InformaPlugin:
         if decode_error is None:
             try:
                 state = self.state_cls.from_dict(data)
-            except (TypeError, ValueError, KeyError, AttributeError) as e:
+            except (TypeError, ValueError, KeyError, AttributeError, decimal.DecimalException) as e:
                 decode_error = e
 
         if decode_error is not None:
@@ -416,17 +431,17 @@ class InformaPlugin:
             state.last_run = now_aest()
             state.last_count = ret
 
-            if self.logger.getEffectiveLevel() != logging.DEBUG:
-                # Publish state to MQTT
-                publish_plugin_run_to_mqtt(self.name, state)
-                self.logger.debug('Published to informa/%s via MQTT', self.name)
-
-            # Persist plugin metadata
+            # Persist plugin metadata before any telemetry, so a broker failure cannot lose it
             self.write_state(state)
             self.logger.debug('Plugin returned %s. State persisted.', ret)
             result.count = ret
             self.last_run = state.last_run
             self.last_count = ret
+
+            if self.logger.getEffectiveLevel() != logging.DEBUG:
+                # Publish state to MQTT only after it is safely on disk
+                publish_plugin_run_to_mqtt(self.name, state)
+                self.logger.debug('Published to informa/%s via MQTT', self.name)
 
         except AppError as e:
             if alarm:
@@ -513,7 +528,9 @@ def publish_plugin_run_to_mqtt(plugin_name: str, state: StateBase):
         ]
         for info in infos:
             info.wait_for_publish(timeout=5)
-    except (OSError, RuntimeError) as e:
+            if not info.is_published():
+                logger.warning('MQTT publish timed out for %s', plugin_name)
+    except (OSError, RuntimeError, ValueError) as e:
         logger.warning('Unable to publish to MQTT broker: %s', e)
     finally:
         with contextlib.suppress(Exception):

@@ -88,6 +88,19 @@ class TestRenameUserPattern:
         state = slsk_plugin.load_state()
         assert state.completed['u'] == {'pat': ['a']}
 
+    def test_collision_with_existing_pattern_rejected(self, slsk_plugin):
+        '''Renaming onto an existing pattern is refused rather than losing its albums
+
+        Fails without the collision guard: the destination pattern is overwritten.
+        '''
+        write_state(slsk_plugin, {'u': slsk.User('u')}, {'u': {'old': ['keep-old'], 'new': ['keep-new']}})
+
+        with pytest.raises(click.ClickException, match='Pattern already exists: new'):
+            invoke(slsk.rename_user_pattern, slsk_plugin, 'u', 'old', 'new')
+
+        state = slsk_plugin.load_state()
+        assert state.completed['u'] == {'old': ['keep-old'], 'new': ['keep-new']}
+
 
 class TestFetchUserFileListing:
     '''slsk.fetch_user_file_listing writes its cache under the plugin's state directory

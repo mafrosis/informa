@@ -73,14 +73,14 @@
 
 ## Review 1 Findings
 
-- [ ] R1.1 Persist state before MQTT publication, with an ordering test that fails when publication precedes the write
-- [ ] R1.2 Convert all state read/decode/inflate failures to `StateJsonDecodeError`; test invalid decimals, invalid UTF-8 and I/O errors through `plugin_list`
-- [ ] R1.3 Serialize `f1torrents.add_torrents` through the per-plugin execution lock
-- [ ] R1.4 Resolve the Westpac statements directory absolutely after the chdir removal, with a relative-default test
-- [ ] R1.5 Handle paho `ValueError` and log publish timeouts; test both outcomes and persistence
-- [ ] R1.6 Restrict timeout removal to the lib-owned `run` command; test a custom callback with its own `timeout` argument
-- [ ] R1.7 Validate CLI response envelope shape and required fields; test `{}`, arrays and scalar JSON
-- [ ] R1.8 Reject `slsk.rename_user_pattern` onto an existing destination pattern, with a collision test
+- [x] R1.1 Persist state before MQTT publication, with an ordering test that fails when publication precedes the write
+- [x] R1.2 Convert all state read/decode/inflate failures to `StateJsonDecodeError`; test invalid decimals, invalid UTF-8 and I/O errors through `plugin_list`
+- [x] R1.3 Serialize `f1torrents.add_torrents` through the per-plugin execution lock
+- [x] R1.4 Resolve the Westpac statements directory absolutely after the chdir removal, with a relative-default test
+- [x] R1.5 Handle paho `ValueError` and log publish timeouts; test both outcomes and persistence
+- [x] R1.6 Restrict timeout removal to the lib-owned `run` command; test a custom callback with its own `timeout` argument
+- [x] R1.7 Validate CLI response envelope shape and required fields; test `{}`, arrays and scalar JSON
+- [x] R1.8 Reject `slsk.rename_user_pattern` onto an existing destination pattern, with a collision test
 
 ### Deviations from the plan
 

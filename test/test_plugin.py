@@ -440,6 +440,51 @@ class TestInvalidState:
         assert test_plugin.last_run is not None
 
 
+class TestStateFailureModes:
+    '''Every state read, decode and inflation failure fails closed
+
+    Fails without the durable-state contract: I/O, encoding and decimal errors escape as raw
+    exceptions instead of StateJsonDecodeError, aborting plugin_list.
+    '''
+
+    def test_invalid_utf8_raises_state_error(self, test_plugin, temp_state_dir):
+        (Path(temp_state_dir) / 'informa.plugins.test_plugin.json').write_bytes(b'\xff\xfe')
+
+        with pytest.raises(StateJsonDecodeError, match='informa.plugins.test_plugin'):
+            test_plugin.load_state()
+
+    def test_state_path_is_a_directory_raises_state_error(self, test_plugin, temp_state_dir):
+        (Path(temp_state_dir) / 'informa.plugins.test_plugin.json').mkdir()
+
+        with pytest.raises(StateJsonDecodeError, match='informa.plugins.test_plugin'):
+            test_plugin.load_state()
+
+    def test_invalid_decimal_raises_state_error(self, test_plugin, temp_state_dir):
+        @dataclass
+        class DecimalState(StateBase):
+            amount: Decimal | None = None
+
+        (Path(temp_state_dir) / 'informa.plugins.test_plugin.json').write_text('{"amount": "abc"}')
+
+        with patch.object(test_plugin, 'state_cls', DecimalState):
+            with pytest.raises(StateJsonDecodeError, match='informa.plugins.test_plugin'):
+                test_plugin.load_state()
+
+    def test_plugin_list_isolates_state_errors(self, test_plugin, temp_state_dir):
+        from informa.admin import plugin_list
+        from informa.main import Informa
+
+        app = Informa()
+        app.plugins[test_plugin.module.__name__] = test_plugin
+        (Path(temp_state_dir) / 'informa.plugins.test_plugin.json').write_bytes(b'\xff\xfe')
+
+        with patch('informa.admin.app', app):
+            data = plugin_list()
+
+        assert len(data) == 1
+        assert data[0]['error_kind'] == 'state'
+
+
 class TestConcurrentExecution:
     '''A plugin runs at most once at a time
 
@@ -476,6 +521,28 @@ class TestMqttDurability:
     Fails without the durable-state contract: a refused or black-holed broker prevents the state
     write or hangs the task.
     '''
+
+    def test_write_state_precedes_mqtt_publication(self, test_plugin, temp_state_dir):
+        '''State is persisted before any telemetry is published
+
+        Fails without the publication-order guard: restoring publication-before-write yields
+        ['mqtt', 'state'] instead of ['state', 'mqtt'].
+        '''
+        order = []
+
+        def main_func(state: StateBase) -> int:
+            return 1
+
+        test_plugin.logger = Mock()
+        test_plugin.logger.getEffectiveLevel.return_value = logging.INFO
+
+        with patch.object(test_plugin, 'main_func', main_func):
+            with patch.object(test_plugin, 'config_cls', None):
+                with patch.object(test_plugin, 'write_state', side_effect=lambda s: order.append('state')):
+                    with patch('informa.lib.plugin.publish_plugin_run_to_mqtt', side_effect=lambda n, s: order.append('mqtt')):
+                        test_plugin.execute()
+
+        assert order == ['state', 'mqtt']
 
     def test_refused_broker_does_not_prevent_state_write(self, test_plugin, temp_state_dir):
         def main_func(state: StateBase) -> int:
@@ -535,6 +602,45 @@ class TestMqttDurability:
 
         assert {c.kwargs['hostname'] for c in mock_single.call_args_list} == {'otherbroker'}
 
+    def test_publish_value_error_does_not_escape(self, test_plugin, temp_state_dir):
+        def main_func(state: StateBase) -> int:
+            return 1
+
+        test_plugin.logger = Mock()
+        test_plugin.logger.getEffectiveLevel.return_value = logging.INFO
+
+        with patch.object(test_plugin, 'main_func', main_func):
+            with patch.object(test_plugin, 'config_cls', None):
+                with patch('informa.lib.plugin.mqtt.Client') as mock_client:
+                    mock_client.return_value.connect.return_value = 0
+                    info = Mock()
+                    info.wait_for_publish.side_effect = ValueError('queue full')
+                    mock_client.return_value.publish.return_value = info
+                    test_plugin.execute()
+
+        assert (Path(temp_state_dir) / 'informa.plugins.test_plugin.json').exists()
+
+    def test_publish_timeout_is_logged(self, test_plugin, temp_state_dir):
+        def main_func(state: StateBase) -> int:
+            return 1
+
+        test_plugin.logger = Mock()
+        test_plugin.logger.getEffectiveLevel.return_value = logging.INFO
+
+        with patch.object(test_plugin, 'main_func', main_func):
+            with patch.object(test_plugin, 'config_cls', None):
+                with patch('informa.lib.plugin.mqtt.Client') as mock_client:
+                    mock_client.return_value.connect.return_value = 0
+                    info = Mock()
+                    info.is_published.return_value = False
+                    mock_client.return_value.publish.return_value = info
+                    with patch('informa.lib.plugin.logger') as mock_logger:
+                        test_plugin.execute()
+
+        warnings = [str(c) for c in mock_logger.warning.call_args_list]
+        assert any('timed out' in w for w in warnings), f'no timeout warning in {warnings}'
+        assert (Path(temp_state_dir) / 'informa.plugins.test_plugin.json').exists()
+
 
 class TestMqttSetup:
     '''Test MQTT setup'''
@@ -577,6 +683,82 @@ def make_command(name, callback):
     cmd = click.Command(name, params=[], callback=callback)
     cmd.inner_callback = callback
     return cmd
+
+
+class TestTimeoutScoping:
+    '''Only the lib-owned run option is transport-only
+
+    Fails without the scoping guard: a custom callback's own timeout argument is popped from the
+    JSON body as well as from local dispatch.
+    '''
+
+    def test_custom_timeout_argument_is_preserved(self, test_plugin):
+        @click.command('show')
+        @click.option('--timeout', type=int, default=42)
+        def show(plugin, timeout):
+            pass
+
+        show.inner_callback = show.callback
+        wrapped = test_plugin.wrap_cli(show)
+        test_plugin.informa_hostname = 'http://x'
+        test_plugin.request_timeout = 15
+        test_plugin.local = False
+
+        with patch('informa.lib.plugin.requests.post') as mock_post:
+            mock_post.return_value = Mock(status_code=200)
+            mock_post.return_value.json.return_value = {'output': ''}
+            wrapped.callback(timeout=42)
+
+        kwargs = mock_post.call_args.kwargs
+        assert kwargs['json']['timeout'] == 42, 'a custom callback argument was stripped'
+        assert kwargs['timeout'] == 15, 'the root transport timeout should still apply'
+
+    def test_run_option_is_still_popped(self, test_plugin):
+        wrapped = test_plugin.wrap_cli(test_plugin.command_run_now)
+        test_plugin.informa_hostname = 'http://x'
+        test_plugin.request_timeout = 15
+        test_plugin.local = False
+
+        with patch('informa.lib.plugin.requests.post') as mock_post:
+            mock_post.return_value = Mock(status_code=200)
+            mock_post.return_value.json.return_value = {'output': ''}
+            wrapped.callback(timeout=600)
+
+        kwargs = mock_post.call_args.kwargs
+        assert 'timeout' not in kwargs['json']
+        assert kwargs['timeout'] == 600
+
+
+class TestResponseValidation:
+    '''A 2xx response must be the expected envelope, not merely parseable JSON
+
+    Fails without the response contract: {} exits 0 with blank output and JSON arrays/scalars
+    raise AttributeError instead of an invalid-response error.
+    '''
+
+    def _post(self, test_plugin, body, status=200):
+        test_plugin.informa_hostname = 'http://x'
+        test_plugin.request_timeout = 15
+        test_plugin.local = False
+        with patch('informa.lib.plugin.requests.post') as mock_post:
+            mock_post.return_value = Mock(status_code=status)
+            mock_post.return_value.json.return_value = body
+            mock_post.return_value.text = 'body'
+            cmd = test_plugin.command_last_run
+            test_plugin.wrap_cli(cmd)
+            return cmd.callback()
+
+    def test_empty_object_is_invalid(self, test_plugin):
+        with pytest.raises(click.ClickException, match='Invalid response from the server'):
+            self._post(test_plugin, {})
+
+    def test_array_is_invalid(self, test_plugin):
+        with pytest.raises(click.ClickException, match='Invalid response from the server'):
+            self._post(test_plugin, [])
+
+    def test_scalar_is_invalid(self, test_plugin):
+        with pytest.raises(click.ClickException, match='Invalid response from the server'):
+            self._post(test_plugin, 'text')
 
 
 class TestCliHandler:

@@ -323,6 +323,38 @@ class TestRegisterCliRoutes:
         assert cli_route_count() == before
 
 
+class TestDirectStateTaskLock:
+    '''Scheduled tasks that write state directly share the plugin execution lock
+
+    Fails without the execution-ownership contract: f1torrents.add_torrents proceeds while the
+    lock is held by another execution.
+    '''
+
+    def test_add_torrents_waits_for_the_plugin_lock(self, tmp_path):
+        import threading
+        import time
+
+        from informa.lib.plugin import InformaPlugin
+        from informa.plugins import f1torrents
+
+        plugin = InformaPlugin(f1torrents)
+        plugin._lock.acquire()
+
+        called = []
+        with patch('informa.plugins.f1torrents.add_magnet_to_rtorrent', side_effect=lambda races: called.append(True) or False):
+            thread = threading.Thread(target=f1torrents.add_torrents, args=(plugin,))
+            thread.start()
+            time.sleep(0.2)
+            assert called == [], 'add_torrents proceeded while the plugin lock was held'
+            assert thread.is_alive()
+
+            plugin._lock.release()
+            thread.join(5)
+
+        assert called == [True]
+        assert not thread.is_alive()
+
+
 class TestImportFailureIsolation:
     '''A broken plugin does not prevent the others from loading
 

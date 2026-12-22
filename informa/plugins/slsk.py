@@ -403,6 +403,9 @@ def rename_user_pattern(plugin: InformaPlugin, username: str, old_pattern: str, 
             click.echo(f' - {pat}')
         raise click.ClickException('Invalid pattern supplied')
 
+    if new_pattern in state.completed[username]:
+        raise click.ClickException(f'Pattern already exists: {new_pattern}')
+
     # Move the completed albums for old_pattern to new_pattern for this user
     state.completed[username][new_pattern] = state.completed[username].pop(old_pattern)
 

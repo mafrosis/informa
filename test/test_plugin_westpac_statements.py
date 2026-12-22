@@ -64,6 +64,22 @@ def test_main_missing_directory(mock_cc):
     mock_cc.assert_not_called()
 
 
+@patch('informa.plugins.westpac_statements.logger')
+def test_main_default_dir_resolves_under_state_dir(mock_logger, tmp_path, monkeypatch):
+    '''The default statements directory resolves beneath STATE_DIR, not the process cwd
+
+    Fails without the absolute-path contract: the default stays relative './statements'.
+    '''
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv('STATE_DIR', 'state')
+    monkeypatch.delenv('WESTPAC_STATEMENTS_DIR', raising=False)
+
+    assert main(State()) == 0
+
+    expected = tmp_path / 'state' / 'statements'
+    assert str(expected) in str(mock_logger.warning.call_args)
+
+
 @patch('informa.plugins.westpac_statements.mailgun.send')
 @patch('informa.plugins.westpac_statements.westpac.cc')
 def test_main_failure_not_recorded(mock_cc, mock_mailgun, statements_dir):

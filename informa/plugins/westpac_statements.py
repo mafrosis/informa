@@ -39,7 +39,9 @@ def main(state: State) -> int:
     Returns:
         Count of newly imported statements
     '''
-    stmt_dir = pathlib.Path(os.environ.get('WESTPAC_STATEMENTS_DIR', './statements'))
+    # With no chdir, a relative default must resolve beneath STATE_DIR, not the process cwd
+    default_dir = pathlib.Path(os.environ.get('STATE_DIR', './state')).resolve() / 'statements'
+    stmt_dir = pathlib.Path(os.environ.get('WESTPAC_STATEMENTS_DIR', str(default_dir)))
 
     if not stmt_dir.is_dir():
         logger.warning('Westpac statements directory not found: %s', stmt_dir)

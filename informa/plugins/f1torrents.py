@@ -183,9 +183,11 @@ def set_torrent_file_priorities(plugin):  # noqa: ARG001
 
 @app.task('every 15 minutes')
 def add_torrents(plugin):
-    state = plugin.load_state()
-    if add_magnet_to_rtorrent(state.races):
-        plugin.write_state(state)
+    # Serialize with every other execution of this plugin, since this task writes state directly
+    with plugin.execution_lock:
+        state = plugin.load_state()
+        if add_magnet_to_rtorrent(state.races):
+            plugin.write_state(state)
 
 
 def add_magnet_to_rtorrent(races: dict[str, Download]) -> bool:

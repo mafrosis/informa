@@ -4,14 +4,12 @@
 
 ## Where it stands
 
-propose ✓ · review-proposal Refine ✓ · implement 47/55 · review 1: Changes required · archive —
+propose ✓ · review-proposal Refine ✓ · implement 55/55 ✓ · review 1: Changes required · archive —
 
 ## Waiting on you
 
-Nothing — Review 1 is committed with verdict **Changes required**. Run `/wf-implement` next to
-close `R1.1`–`R1.8` (production fixes with failing tests). Three route-A items were closed in this
-round's commit: the temp-file cleanup test, the scheduled-`main` walking test, and the record
-corrections for `0010`, `0012` and `0014`.
+Nothing — `R1.1`–`R1.8` are implemented with failing-test-first coverage and the gate is green
+(192 tests). Run `/wf-review` again to confirm Review 1's findings are genuinely fixed.
 
 Two decisions stand as proposed, and reversing either changes one task group: the remote server
 stays the default when neither `--server` nor `INFORMA_SERVER` is given, and `run` stays a single
@@ -60,6 +58,33 @@ does not cancel work already running on the server.
 - [review-proposal] A failed plugin import rolls back its partial `InformaPlugin` registration — a decorator can run before the module raises, and leaving it would produce a broken enabled-looking entry
 - [review-proposal] The thread-execution test compares `threading.get_ident()` on the task and loop threads — over sleeps and timing tolerances, which would be flaky and measure the property only indirectly
 - [review-proposal] MQTT uses paho's `connect_timeout` and `wait_for_publish(timeout=...)` with its network loop managed in `finally`, and `MQTT_HOST` applies to `setup_mqtt` too — the pinned client exposes both bounds, and one configurable host must cover every publish path
+
+## Latest stage: Implementation Complete (review fixes)
+
+**Change:** core-runtime-reliability
+**Progress:** 55/55 tasks complete ✓
+
+All eight `R1.x` fixes landed with red-first tests: MQTT publishes after the atomic state write;
+`load_state` converts every read/decode/inflate failure to `StateJsonDecodeError` and
+`plugin_list` isolates the bad plugin; `f1torrents.add_torrents` serialises through the public
+`execution_lock` property (used as `with plugin.execution_lock:`); the Westpac default resolves
+beneath `STATE_DIR`; paho `ValueError` is contained and publish timeouts are logged; only the
+lib-owned `run` option is popped from callback kwargs; CLI responses must be a dict carrying
+`output`; `rename_user_pattern` rejects an existing destination pattern.
+
+One process note: `execution_lock` was initially called as a method by mistake and corrected to
+property access, with the lock test passing.
+
+### Recommended Test Plan
+
+See `test_plan.md` (updated with the R1.x invocations): full gate plus targeted runs for every
+fix. Coverage remains undeclared, so no profile was produced.
+
+### Review Recommendation
+
+**Review, scoped to the R1.x fixes and their tests** — these are small, mutation-proven fixes to
+code the full review already covered, so a scoped round is sufficient rather than another whole
+pass.
 
 ## Review 1 Complete: core-runtime-reliability
 
@@ -175,4 +200,5 @@ tool, so `tasks.md` is the sole record.
 | 2026-12-22 | implement | group 6: durable state; 0005/0006/0008 amended; 34/47 | a8c897c |
 | 2026-12-22 | implement | group 7: lifecycle isolation; 0004/0006/0009 amended; 40/47 | a76d26e |
 | 2026-12-22 | implement | group 8: operator docs, records accepted; test plan written; 47/47 | e8dc906 |
-| 2026-12-22 | review | Changes required — 12 findings; 3 closed in place, R1.1–R1.8 tasked | (this commit) |
+| 2026-12-22 | review | Changes required — 12 findings; 3 closed in place, R1.1–R1.8 tasked | 3ca8c9a |
+| 2026-12-22 | implement | R1.1–R1.8 fixed with red-first tests; gate green (192 tests) | (this commit) |
