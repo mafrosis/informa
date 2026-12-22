@@ -66,11 +66,12 @@ def run(plugin):
 def main(state: State, config: Config):
     sess = requests.Session()
 
-    history_item: History | None = None
     count = 0
 
     # Iterate configured list of Dan's products
     for product in config.products:
+        # The alert lookup is per product; a previous product's alert must not suppress this one
+        history_item: History | None = None
         with contextlib.suppress(ProductNeverAlerted):
             history_item, _ = get_last_alert(product, state.history)
 
@@ -116,10 +117,11 @@ def get_last_alert(product: Product, history: list[History]) -> tuple[History, i
 
 
 def add_to_history(history: list[History], new_history: History):
-    'Add query result to product history'
-    # Remove history over 13 months old
+    '''
+    Add query result to product history, dropping items older than 13 months
+    '''
     history[:] = [
-        history_item for history_item in history if history_item.ts <= now_aest() + datetime.timedelta(days=400)
+        history_item for history_item in history if history_item.ts > now_aest() - datetime.timedelta(days=400)
     ]
 
     history.append(new_history)

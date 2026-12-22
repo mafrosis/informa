@@ -2,9 +2,9 @@
 
 ## 1. dans
 
-- [ ] 1.1 Add failing tests that a second in-target product is alerted even when the first was alerted recently (A is skipped, B is counted and alerted), and that `add_to_history` drops an item older than 13 months while keeping a recent one and the newly appended item
-- [ ] 1.2 Reset the alert lookup per product in `dans.main` and make `add_to_history` keep items with `ts > now - 400 days`; confirm the tests from 1.1 pass
-- [ ] 1.3 Run `{gate}` including `make typecheck`, and commit this group
+- [x] 1.1 Add failing tests that a second in-target product is alerted even when the first was alerted recently (A is skipped, B is counted and alerted), and that `add_to_history` drops an item older than 13 months while keeping a recent one and the newly appended item
+- [x] 1.2 Reset the alert lookup per product in `dans.main` and make `add_to_history` keep items with `ts > now - 400 days`; confirm the tests from 1.1 pass
+- [x] 1.3 Run `{gate}` including `make typecheck`, and commit this group
 
 ## 2. tob
 
