@@ -38,12 +38,12 @@
 
 ## 7. slsk
 
-- [ ] 7.1 Add failing tests that `view_files` reports a missing cache file instead of raising `TypeError` (distinct from its 'Unknown user' message), that `view_completed` handles a user with no `completed` entries instead of raising `KeyError`, and that an invalid `SLSKD_NUM_ALBUMS` falls back to 1
+- [x] 7.1 Add failing tests that `view_files` reports a missing cache file instead of raising `TypeError` (distinct from its 'Unknown user' message), that `view_completed` handles a user with no `completed` entries instead of raising `KeyError`, and that an invalid `SLSKD_NUM_ALBUMS` falls back to 1
 - [x] 7.2 Implement the cache guards and the fallback, and confirm the tests from 7.1 pass
 - [x] 7.3 Run `{gate}` including `make typecheck`, and commit this group
 
 ## 8. megadl, ha_releases and tahbilk
 
-- [ ] 8.1 Add failing tests that `megadl.main` warns and returns 0 without attempting an SSH connection when `MEGADLZ_DIR` is unset, that `ha_releases.fetch_ha_releases` returns `None` with `raise_alarm` patched when the page has no version element (no bare except), and that `tahbilk` returns 0 on request failure and skips products missing their title or price elements
+- [x] 8.1 Add failing tests that `megadl.main` warns and returns 0 without attempting an SSH connection when `MEGADLZ_DIR` is unset, that `ha_releases.fetch_ha_releases` returns `None` with `raise_alarm` patched when the page has no version element (no bare except), and that `tahbilk` returns 0 on request failure and skips products missing their title or price elements
 - [x] 8.2 Implement the three guards and confirm the tests from 8.1 pass
 - [x] 8.3 Run `{gate}` including `make typecheck`, and commit this group

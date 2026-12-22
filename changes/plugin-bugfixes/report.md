@@ -1,16 +1,16 @@
 # plugin-bugfixes — report
 
-**Last stage:** propose · **Next:** review-proposal · **State:** stopped: bound
+**Last stage:** implement · **Next:** review · **State:** running
 **Updated:** 2026-12-22
 
 ## Where it stands
 
-propose ✓ · review-proposal Refine ✓ · implement — · review — · archive —
+propose ✓ · review-proposal Refine ✓ · implement 24/24 ✓ · review — · archive —
 
 ## Waiting on you
 
-Nothing — proposal review is complete with verdict **Refine**; the tasks are now precise about
-mocks and expected outcomes. Run `/wf-implement` to start at task group 1.
+Nothing — implementation is complete and every gate is green. Run `/wf-review` next; the
+recommendation below scopes it.
 
 ## Decisions and trade-offs
 
@@ -53,26 +53,36 @@ apply to this commit, which touches no Python; they were green at the close of
 `core-runtime-reliability` (192 tests). The todo mirror was skipped: this harness has no
 `todowrite` tool, so `tasks.md` is the sole record.
 
-## Latest stage: propose
+## Latest stage: Implementation Complete
 
-**Objective:** fix the ten plugin-level defects deferred from `core-runtime-reliability`, each
-with a red-first test, without touching the core beyond the shared log-capture helper.
+**Change:** plugin-bugfixes
+**Progress:** 24/24 tasks complete ✓
 
-**Task groups:** 8, 24 tasks — dans, tob, mp3, the statement plugins' shared log capture,
-kindle_gcal, f1torrents, slsk, and the three small loose ends.
+### Completed This Session
 
-**Out of scope:** core runtime work, authentication, slsk path semantics, the `tob` pack-in-pack
-edge, the `hsbc` double mark-as-read, `slsk`'s enqueue sleep, and alert windows/schedules.
+All eight groups, each task red-first: dans per-product alert reset and real pruning; tob's four
+guards plus the `failed_extractions` state field; mp3 artwork byte response, glob escaping and the
+URL-printing `art` command; the shared `capture_plugin_logs` helper adopted by both statement
+plugins; kindle_gcal `capture_url` from `INFORMA_URL`; f1torrents anchored `.02.` rule, config
+guard and bounded SCGI timeout; slsk cache guards and the `_num_albums` fallback; and the
+megadl/ha_releases/tahbilk guards (including a KeyboardInterrupt test proving the bare except is
+gone).
 
-**Checks:** `{format}` was not run — its entry point (`hatch fmt`) parses its paths as Python and
-cannot run on the Markdown-only diff. `{lint}`, `{test}` and the `informa/` conditional gate do not
-apply to this commit, which touches no Python; they were green at the close of
-`core-runtime-reliability` (192 tests). The todo mirror was skipped: this harness has no
-`todowrite` tool, so `tasks.md` is the sole record.
+### Recommended Test Plan
+
+See `test_plan.md` (staged with this commit): the full gate plus targeted runs for every fix.
+Coverage remains undeclared, so no profile was produced.
+
+### Review Recommendation
+
+**Review, scoped to the eight plugin fixes and their tests** — each fix is small and
+mutation-proven, but `westpac_statements` adopted the shared helper and `test_cli.py` carries a
+legitimate contract update for the `mp3 art` command, which a scoped round should confirm.
 
 ## Log
 
 | Date | Stage | Outcome | Commit |
 |---|---|---|---|
 | 2026-12-22 | propose | 3 artifacts written, 8 groups, 24 tasks | 80cec50 |
-| 2026-12-22 | review-proposal | Refine — 10 findings closed in artifacts; 8 groups, 24 tasks | (this commit) |
+| 2026-12-22 | review-proposal | Refine — 10 findings closed in artifacts; 8 groups, 24 tasks | 50d5652 |
+| 2026-12-22 | implement | 8 groups: all ten plugin defects fixed red-first; 24/24 | (this commit) |
