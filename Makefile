@@ -28,3 +28,7 @@ dist:
 .PHONY: build
 build:
 	docker compose build informa
+
+.PHONY: changes
+changes:
+	@bun .opencode/workflow/changestat.ts
