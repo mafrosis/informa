@@ -11,6 +11,11 @@ changes the process working directory, so the sentence above saying it reloads c
 changing directory" no longer describes the mechanism. Config is still reloaded on every
 execution, and directories resolve to absolute paths.
 
+Amended by the `tailscale-oauth` change (2026-12-23): the `TAILSCALE_API_KEY` environment example is
+replaced by `TAILSCALE_OAUTH_CLIENT_ID` and `TAILSCALE_OAUTH_CLIENT_SECRET`, which the
+`tailscale_dns` plugin exchanges on every run for a one-hour access token. The other environment
+examples stand.
+
 ## Context
 
 Informa combines per-plugin YAML configuration, environment-provided paths and credentials, an
@@ -35,9 +40,10 @@ in `e6a0279`; no comprehensive configuration rationale is recorded.
 - Some plugin functions also call `load_config` outside `execute`, so the every-execution reload rule
   does not describe every possible configuration read.
 - Credentials and service paths come from environment variables. Current examples include
-  `MAILGUN_KEY`, `GSUITE_OAUTH_CREDS`, `GANDI_API_KEY`, `TAILSCALE_API_KEY`, `IBKR_FLEX_TOKEN`,
-  `SLSKD_API_KEY`, `JORG_SSH_KEY`, `CA_CERT`, `MEGADLZ_DIR`, `WESTPAC_STATEMENTS_DIR`, and
-  `MP3HOME`, alongside `STATE_DIR`, `CONFIG_DIR`, `TEMPLATE_DIR`, and `XDG_CONFIG_HOME`.
+  `MAILGUN_KEY`, `GSUITE_OAUTH_CREDS`, `GANDI_API_KEY`, `TAILSCALE_OAUTH_CLIENT_ID`,
+  `TAILSCALE_OAUTH_CLIENT_SECRET`, `IBKR_FLEX_TOKEN`, `SLSKD_API_KEY`, `JORG_SSH_KEY`, `CA_CERT`,
+  `MEGADLZ_DIR`, `WESTPAC_STATEMENTS_DIR`, and `MP3HOME`, alongside `STATE_DIR`, `CONFIG_DIR`,
+  `TEMPLATE_DIR`, and `XDG_CONFIG_HOME`.
   `SLSKD_NUM_ALBUMS` is non-secret runtime configuration, and `slsk` temporarily maps `CA_CERT` to
   `REQUESTS_CA_BUNDLE` around its API calls.
 - Environment values are not all read at the same time: `mp3.MP3HOME` is captured at module import,

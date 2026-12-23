@@ -7,11 +7,27 @@ import click
 import requests
 
 from informa import app
+from informa.exceptions import AppError
 from informa.lib import PluginAdapter, StateBase
 from informa.lib.plugin import InformaPlugin
 from informa.lib.utils import raise_alarm
 
 logger = PluginAdapter(logging.getLogger('informa'))
+
+TAILSCALE_API = 'https://api.tailscale.com/api/v2'
+
+# HTTP status range which retrying cannot fix, excluding 429 rate limiting
+HTTP_CLIENT_ERROR_MIN = 400
+HTTP_CLIENT_ERROR_MAX = 500
+HTTP_TOO_MANY_REQUESTS = 429
+
+
+class TailscaleApiError(AppError):
+    'Tailscale API request failed'
+
+
+class TailscaleAuthError(TailscaleApiError):
+    'Tailscale API authentication failed'
 
 
 @dataclass
@@ -52,6 +68,58 @@ def main(state: State) -> int:
     return updated
 
 
+def check_auth(resp: requests.Response) -> None:
+    '''
+    Raise for a Tailscale API response which retrying cannot fix
+
+    Args:
+        resp: Response from the Tailscale API
+
+    Raises:
+        TailscaleAuthError: If the credential was rejected, or lacks the required scope
+        TailscaleApiError: For any other client error status which retrying cannot fix
+    '''
+    if resp.status_code in {400, 401, 403}:
+        raise TailscaleAuthError(f'HTTP {resp.status_code} from {resp.url}')
+    if HTTP_CLIENT_ERROR_MIN <= resp.status_code < HTTP_CLIENT_ERROR_MAX and resp.status_code != HTTP_TOO_MANY_REQUESTS:
+        raise TailscaleApiError(f'HTTP {resp.status_code} from {resp.url}')
+    resp.raise_for_status()
+
+
+def fetch_access_token() -> str:
+    '''
+    Exchange the non-expiring OAuth client credentials for a one hour API access token
+
+    Returns:
+        Tailscale API access token
+
+    Raises:
+        TailscaleAuthError: If the credentials are missing or rejected
+        TailscaleApiError: If the token response is malformed
+    '''
+    client_id = os.getenv('TAILSCALE_OAUTH_CLIENT_ID')
+    client_secret = os.getenv('TAILSCALE_OAUTH_CLIENT_SECRET')
+    if not client_id or not client_secret:
+        raise TailscaleAuthError('TAILSCALE_OAUTH_CLIENT_ID and TAILSCALE_OAUTH_CLIENT_SECRET must be set')
+
+    resp = requests.post(
+        f'{TAILSCALE_API}/oauth/token',
+        data={'client_id': client_id, 'client_secret': client_secret},
+        timeout=10,
+    )
+    check_auth(resp)
+
+    # Convert here, as requests.exceptions.JSONDecodeError is itself a RequestException
+    try:
+        payload = resp.json()
+    except requests.JSONDecodeError as e:
+        raise TailscaleApiError('Token endpoint returned invalid JSON') from e
+
+    if not isinstance(payload, dict) or not isinstance(payload.get('access_token'), str) or not payload['access_token']:
+        raise TailscaleApiError('Token endpoint response is malformed')
+    return payload['access_token']
+
+
 def fetch_tailscale_devices() -> list[Device] | None:
     '''
     Fetch devices from Tailscale API
@@ -59,18 +127,16 @@ def fetch_tailscale_devices() -> list[Device] | None:
     Returns:
         List of linux Device objects with an ipv4 address, or None if the request failed
     '''
-    tailscale_api_key = os.getenv('TAILSCALE_API_KEY')
-    if not tailscale_api_key:
-        logger.error('TAILSCALE_API_KEY environment variable is not set')
-        return None
-
     try:
+        # Tokens last one hour and this runs every 30 minutes, so caching is not worthwhile
+        access_token = fetch_access_token()
+
         resp = requests.get(
-            'https://api.tailscale.com/api/v2/tailnet/mafro.net/devices',
-            headers={'Authorization': f'Bearer {tailscale_api_key}'},
+            f'{TAILSCALE_API}/tailnet/mafro.net/devices',
+            headers={'Authorization': f'Bearer {access_token}'},
             timeout=10,
         )
-        resp.raise_for_status()
+        check_auth(resp)
 
         # Return linux tailnet hosts as Device objects with an ipv4 address
         return [
