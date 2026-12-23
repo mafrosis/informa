@@ -15,7 +15,7 @@ from informa.main import start as start_app
 logger = logging.getLogger('informa')
 sh = logging.StreamHandler()
 logger.addHandler(sh)
-sh.setFormatter(logging.Formatter('%(asctime)s - %(message)s'))
+sh.setFormatter(logging.Formatter('%(asctime)s.%(msecs)03d - %(message)s', datefmt='%Y-%m-%d %H:%M:%S'))
 logger.setLevel(logging.INFO)
 if os.environ.get('DEBUG'):
     logger.setLevel(logging.DEBUG)

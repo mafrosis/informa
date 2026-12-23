@@ -4,7 +4,8 @@ import importlib
 import inspect
 import logging
 import pathlib
-from typing import TYPE_CHECKING, Callable, cast
+from collections.abc import Awaitable
+from typing import TYPE_CHECKING, Any, Callable, cast
 from zoneinfo import ZoneInfo
 
 if TYPE_CHECKING:
@@ -13,7 +14,7 @@ if TYPE_CHECKING:
 import click
 import dataclasses_json
 import uvicorn
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, FastAPI, Request, Response
 from rocketry import Rocketry
 
 from informa import __version__
@@ -23,6 +24,42 @@ from informa.lib.plugin import F, InformaPlugin, InformaTask
 from informa.lib.utils import raise_alarm
 
 logger = logging.getLogger('informa')
+
+# Uvicorn's default logging config, with timestamps added to every line
+LOG_CONFIG: dict[str, Any] = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'default': {
+            '()': 'uvicorn.logging.DefaultFormatter',
+            'fmt': '%(asctime)s.%(msecs)03d %(levelprefix)s %(message)s',
+            'datefmt': '%Y-%m-%d %H:%M:%S',
+            'use_colors': None,
+        },
+        'access': {
+            '()': 'uvicorn.logging.AccessFormatter',
+            'fmt': '%(asctime)s.%(msecs)03d %(levelprefix)s %(client_addr)s - "%(request_line)s" %(status_code)s',
+            'datefmt': '%Y-%m-%d %H:%M:%S',
+        },
+    },
+    'handlers': {
+        'default': {
+            'formatter': 'default',
+            'class': 'logging.StreamHandler',
+            'stream': 'ext://sys.stderr',
+        },
+        'access': {
+            'formatter': 'access',
+            'class': 'logging.StreamHandler',
+            'stream': 'ext://sys.stdout',
+        },
+    },
+    'loggers': {
+        'uvicorn': {'handlers': ['default'], 'level': 'INFO', 'propagate': False},
+        'uvicorn.error': {'level': 'INFO'},
+        'uvicorn.access': {'handlers': ['access'], 'level': 'INFO', 'propagate': False},
+    },
+}
 
 
 # Setup dataclasses_json to serialise date & datetime as ISO8601
@@ -65,6 +102,22 @@ class Informa:
         @self.fastapi.get('/health')
         def health():
             return {'status': 'healthy'}
+
+        @self.fastapi.middleware('http')
+        async def log_request(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+            'Log one line per request with the details that identify API clients'
+            response = await call_next(request)
+            logger.info(
+                'HTTP %s %s %s client=%s host=%s ua=%s xff=%s',
+                request.method,
+                request.url.path,
+                response.status_code,
+                request.client.host if request.client else None,
+                request.headers.get('host'),
+                request.headers.get('user-agent'),
+                request.headers.get('x-forwarded-for'),
+            )
+            return response
 
     def init(self, plugin_path: pathlib.Path | None = None):
         '''
@@ -367,6 +420,8 @@ async def start(host: str, port: int, only_run_plugins: list[str] | None = None)
             port=port,
             proxy_headers=True,
             forwarded_allow_ips='*',
+            log_config=LOG_CONFIG,
+            access_log=False,
         )
     )
 

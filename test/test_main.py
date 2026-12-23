@@ -1,7 +1,6 @@
 import asyncio
-import datetime
-import inspect
 import json
+import logging
 import threading
 from unittest.mock import Mock, patch
 
@@ -43,6 +42,47 @@ class TestInformaInit:
         assert informa_app.rocketry.session.config.execution == 'thread'
         assert isinstance(informa_app.rocketry.session.config.timezone, ZoneInfo)
         assert informa_app.rocketry.session.config.cycle_sleep == 10
+
+
+class TestRequestLogging:
+    '''Test the request-detail log line'''
+
+    def test_request_headers_logged(self, informa_app, caplog):
+        '''Test that identifying headers are logged for every request'''
+        caplog.set_level(logging.INFO, logger='informa')
+
+        scope = {
+            'type': 'http',
+            'asgi': {'version': '3.0'},
+            'http_version': '1.1',
+            'method': 'GET',
+            'scheme': 'http',
+            'path': '/',
+            'raw_path': b'/',
+            'query_string': b'',
+            'root_path': '',
+            'headers': [
+                (b'host', b'informa.mafro.net'),
+                (b'user-agent', b'pollbot/1.0'),
+                (b'x-forwarded-for', b'172.16.2.1'),
+            ],
+            'client': ('172.16.2.1', 0),
+            'server': ('172.16.2.2', 3000),
+        }
+        pending = [{'type': 'http.request', 'body': b'', 'more_body': False}]
+        sent = []
+
+        async def receive():
+            return pending.pop(0) if pending else {'type': 'http.disconnect'}
+
+        async def send(message):
+            sent.append(message)
+
+        asyncio.run(informa_app.fastapi(scope, receive, send))
+
+        assert sent[0]['type'] == 'http.response.start'
+        lines = [r.getMessage() for r in caplog.records if r.name == 'informa']
+        assert any('GET / 200' in line and 'pollbot/1.0' in line and '172.16.2.1' in line for line in lines), lines
 
 
 class TestTaskDecorator:
