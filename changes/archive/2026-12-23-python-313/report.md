@@ -1,19 +1,19 @@
 # python-313 — report
 
-**Last stage:** review · **Next:** archive · **State:** running
+**Last stage:** archive · **Next:** none · **State:** done
 **Updated:** 2026-12-23
 
 ## Where it stands
 
-propose ✓ · review-proposal ✓ · implement 24/24 ✓ · review 1: Approved with fixes applied ✓ · archive —
+propose ✓ · review-proposal ✓ · implement 24/24 ✓ · review 1: Approved with fixes applied ✓ · archive ✓ done
 
-Review 1 closed one test-only DNS-isolation finding in place. The full gate and container build/smokes
-are green; no implementation tasks or review decisions remain. Production runs Python 3.13.18 with
-Chromium installed in-image, and `kindle_gcal` remains Disabled.
+Archived to `changes/archive/2026-12-23-python-313/`. Production runs Python 3.13.18 with Chromium
+installed in-image; `kindle_gcal` remains Disabled. Review 1 closed one test-only DNS-isolation
+finding in place; no implementation tasks or review decisions remain.
 
 ## Waiting on you
 
-Nothing — the flow is running or done.
+Nothing — the change is archived and done.
 
 ## Decisions and trade-offs
 
@@ -31,21 +31,18 @@ Nothing — the flow is running or done.
 - [implement] Bake the migrated `AppConfig` into the image via a committed helper container and recreate through compose — over `docker cp` into the created container, because the target directory does not exist in the image and `docker cp` cannot create intermediate parents; the file is verifiably present before `informa start` enables plugins
 - [implement] Record the production rollback point as image `ad67c56e8a59` (sha256:ad67c56e…19ccd8, Python 3.12.3; running container at migration time `b5aff8f53f3f`) — rollback by re-tagging that image and `docker compose up -d`; state and configuration formats are unchanged
 
-## Latest stage: review
+## Latest stage: Archive Complete
 
-## Review 1 Complete: python-313
+**Change:** python-313
+**Archived to:** changes/archive/2026-12-23-python-313/
+**Tasks:** 24/24
+**Review:** review.md present (Review 1: Approved with fixes applied)
+**Decisions:** wrote `docs/decisions/0017-python-313-production-runtime.md` (Accepted); amended
+`0012` (status `Accepted (amended)`, backlink present); both index rows updated in the same commit
+as the work. No invariant added; `{invariants}` is not declared, so no invariant index rows were
+checked mechanically.
 
-**Verdict:** Approved with fixes applied
-**Findings:** 1 (Proposal: 0, Quality: 0, Security: 0, Tests: 1)
-**Fixed in this commit:** 1 (route A — test-only DNS isolation, mutation-proven, gate green)
-**Tasks written:** 0 (route B — none)
-**Awaiting your decision:** 0 (route C — none)
-**Review-derived:** 0 of 1 (against work no proposal asked for; user-observable: 0)
-**Deferred:** 0 (structural cleanups; neither fixed nor tasked)
-**Grounding:** gate green (275 tests, 26 mypy checks); coverage gaps unavailable and not declared for either scoped module; 0 added application guards, 1 pre-existing guard mutation-proven
-**Written:** review.md (Review 1) — 32 lines against design.md's 194
-
-Next: archive.
+No warnings accepted — tasks complete, artifacts complete, review gate satisfied.
 
 ## Log
 
@@ -54,4 +51,5 @@ Next: archive.
 | 2026-12-23 | propose | 3 artifacts written, 5 groups, 22 tasks | (proposal commit) |
 | 2026-12-23 | review-proposal | Refine; 7 findings closed, 5 groups, 24 tasks | 1bd83e3 |
 | 2026-12-23 | implement | 24/24 tasks; 5 groups committed; gate green | 333ffbe, 99df6ef, fdcb737, fa92f84, (group 5) |
-| 2026-12-23 | review | Review 1: Approved with fixes applied; 1 test-only finding closed; gate green | (this commit) |
+| 2026-12-23 | review | Review 1: Approved with fixes applied; 1 test-only finding closed; gate green | e240b24 |
+| 2026-12-23 | archive | moved to archive/2026-12-23-python-313; 24/24 verified; records confirmed | (this commit) |
