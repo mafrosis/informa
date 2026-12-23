@@ -10,10 +10,11 @@ from zoneinfo import ZoneInfo
 
 from informa.lib import mailgun
 
-# Reference counts active captures per logger name, with the level each logger had
-# before its first capture widened it
+# Active capture levels per logger name, with the level each logger had before its
+# first capture; while captures overlap the logger sits at the most verbose of the
+# active levels, so every capture's requested level stays effective until its own exit
 _log_capture_lock = threading.Lock()
-_log_capture_counts: dict[str, int] = {}
+_log_capture_levels: dict[str, list[int]] = {}
 _log_saved_levels: dict[str, int] = {}
 
 
@@ -23,9 +24,10 @@ def capture_plugin_logs(name: str, level: int = logging.INFO) -> Iterator[io.Str
     Capture logs from a named logger, scoped to the capturing thread
 
     Only records emitted by the thread that opened the capture enter its buffer.
-    Concurrent captures of one logger stay isolated; the first widens the logger's
-    level and the last one restores the exact original level (including NOTSET),
-    whether captures exit in either order or exceptionally.
+    Concurrent captures of one logger stay isolated; while captures overlap the
+    logger's level is the most verbose of the active captures' levels, so each stays
+    effective until its own exit, and the last one restores the exact original level
+    (including NOTSET), whether captures exit in either order or exceptionally.
 
     Args:
         name: Logger name to capture
@@ -43,19 +45,22 @@ def capture_plugin_logs(name: str, level: int = logging.INFO) -> Iterator[io.Str
     log.addHandler(handler)
 
     with _log_capture_lock:
-        count = _log_capture_counts.get(name, 0)
-        if count == 0:
+        levels = _log_capture_levels.setdefault(name, [])
+        if not levels:
             _log_saved_levels[name] = log.level
-        _log_capture_counts[name] = count + 1
-        log.setLevel(level)
+        levels.append(level)
+        log.setLevel(min(levels))
     try:
         yield stream
     finally:
         with _log_capture_lock:
-            remaining = _log_capture_counts[name] - 1
-            if remaining == 0:
+            levels = _log_capture_levels[name]
+            levels.remove(level)
+            if levels:
+                log.setLevel(min(levels))
+            else:
                 log.setLevel(_log_saved_levels.pop(name))
-            _log_capture_counts[name] = remaining
+                del _log_capture_levels[name]
         log.removeHandler(handler)
 
 
@@ -79,6 +84,8 @@ class _ThreadRoutingStream(io.TextIOBase):
         buffers = getattr(_stdout_thread_state, 'buffers', None)
         if buffers:
             return buffers[-1].write(s)
+        # _stdout_base stays referenced after the last capture exits, so a router
+        # reference held across that exit keeps reaching the saved stream
         if _stdout_base is not None:
             return _stdout_base.write(s)
         return len(s)
@@ -101,7 +108,8 @@ def capture_cli_output() -> Iterator[io.StringIO]:
 
     Concurrent captures each route only their own thread's writes; the underlying
     stream is restored when the last active capture exits, including on exceptional
-    exit. The yielded buffer stays open and readable after the context exits, so an
+    exit, and a router reference held across that exit keeps writing to it. The
+    yielded buffer stays open and readable after the context exits, so an
     error handler can include partial output.
 
     Yields:
@@ -127,8 +135,9 @@ def capture_cli_output() -> Iterator[io.StringIO]:
                 buffers.remove(buf)
             _stdout_active -= 1
             if _stdout_active == 0 and _stdout_base is not None:
+                # restore sys.stdout but keep _stdout_base referenced: a router
+                # reference retained across this exit still delegates writes to it
                 sys.stdout = _stdout_base
-                _stdout_base = None
 
 
 def now_aest() -> datetime.datetime:

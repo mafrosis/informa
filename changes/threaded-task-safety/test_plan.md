@@ -2,7 +2,7 @@
 
 ## Automated checks
 
-- **Full suite**: `make test` (pytest via hatch; 308 tests at implementation completion).
+- **Full suite**: `make test` (pytest via hatch; 316 tests after the review-1 fixes).
 - **Narrower run of the touched surface**:
   ```bash
   hatch run test:test test/test_plugin_slsk.py test/test_plugin_dans.py \
@@ -26,12 +26,23 @@
 - Log capture: `TestCapturePluginLogsThreadScope` in `test/test_plugin_hsbc_statements.py`
   — per-thread records, exact level restoration in both exit orders, NOTSET, exceptional
   exits.
+- Overlapping differing-level captures: `TestCapturePluginLogsOverlappingLevels` in
+  `test/test_plugin_hsbc_statements.py` — the DEBUG capture's records reach its buffer in
+  both exit orders while an INFO capture overlaps, and the exact original level is restored
+  after the last exit.
+- Retained routing stream: `test_retained_router_writes_reach_saved_stream_after_last_exit`
+  in `test/test_plugin.py` — a router reference held across the last capture exit still
+  writes to the saved underlying stream.
 - Guard mutation evidence: removing or inverting `InformaPlugin.execution_guard`'s
   non-blocking acquire turns `TestConcurrentExecution`,
   `TestExecutionGuard::test_execute_raises_through_guard_while_lock_held` and all
   `TestExecutionGuardBlocksDirectWriters` tests red; dropping
   `capture_plugin_logs`' thread filter turns `test_each_capture_records_only_its_own_thread`
-  red; dropping the level restore turns the `test_restores_*` tests red.
+  red; dropping the level restore turns the `test_restores_*` tests red; replacing
+  `min(levels)` with each entrant's own level (entry) and leaving the last entrant's level
+  after a non-last exit turns both `TestCapturePluginLogsOverlappingLevels` tests red;
+  clearing `_stdout_base` on the last capture exit turns
+  `test_retained_router_writes_reach_saved_stream_after_last_exit` red.
 
 ## Manual steps
 

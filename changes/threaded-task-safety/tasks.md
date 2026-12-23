@@ -78,5 +78,5 @@
 
 Blocking: R1.2. Should-fix: R1.1.
 
-- [ ] R1.1 Keep every overlapping logger capture's requested level effective until its own exit, with differing-level regression tests in both exit orders
-- [ ] R1.2 Preserve uncaptured-thread writes through a routing-stream reference held across the last capture exit, with a synchronised regression test
+- [x] R1.1 Keep every overlapping logger capture's requested level effective until its own exit, with differing-level regression tests in both exit orders
+- [x] R1.2 Preserve uncaptured-thread writes through a routing-stream reference held across the last capture exit, with a synchronised regression test

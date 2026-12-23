@@ -137,3 +137,78 @@ class TestCapturePluginLogsThreadScope:
         assert 'survivor-record' in outputs['survivor']
         assert 'raiser-record' not in outputs['survivor']
         assert log.level == logging.WARNING
+
+
+class TestCapturePluginLogsOverlappingLevels:
+    '''Overlapping captures with differing levels each keep their level effective until their own exit
+
+    Fails without the min-of-active-levels guard: setting the logger to each entrant's own
+    level on entry and leaving the last entrant's level in place after a non-last exit
+    suppresses the more verbose capture's records.
+    '''
+
+    LEVELS = {'A': logging.DEBUG, 'B': logging.INFO}
+
+    def _run_two_level_captures(self, original_level: int, exit_order: tuple[str, str]):
+        log = logging.getLogger('transto')
+        log.setLevel(original_level)
+        both_entered = threading.Barrier(2)
+        logged_overlap = {'A': threading.Event(), 'B': threading.Event()}
+        releases = {'A': threading.Event(), 'B': threading.Event()}
+        sibling_exited = threading.Event()
+        outputs: dict[str, str] = {}
+
+        def capture(marker: str):
+            level = self.LEVELS[marker]
+            with capture_plugin_logs('transto', level=level) as stream:
+                both_entered.wait(5)
+                log.info(f'{marker}-info-record')
+                log.debug(f'{marker}-debug-record')
+                logged_overlap[marker].set()
+                releases[marker].wait(5)
+                log.info(f'{marker}-late-record')
+                log.debug(f'{marker}-late-debug-record')
+            if marker == exit_order[0]:
+                sibling_exited.set()
+            outputs[marker] = stream.getvalue()
+
+        threads = [threading.Thread(target=capture, args=(m,)) for m in ('A', 'B')]
+        for t in threads:
+            t.start()
+
+        assert logged_overlap['A'].wait(5) and logged_overlap['B'].wait(5)
+        first, second = exit_order
+        releases[first].set()
+        assert sibling_exited.wait(5)
+        releases[second].set()
+        for t in threads:
+            t.join(5)
+            assert not t.is_alive()
+
+        return outputs, log.level
+
+    def _assert_each_level_effective(self, outputs: dict[str, str]):
+        # A captures at DEBUG, so its own debug records must reach its buffer whenever
+        # its capture is active; B captures at INFO, so B's debug records stay filtered
+        assert 'A-info-record' in outputs['A']
+        assert 'A-debug-record' in outputs['A']
+        assert 'A-late-record' in outputs['A']
+        assert 'A-late-debug-record' in outputs['A']
+        assert not any(line.startswith('B-') for line in outputs['A'].splitlines())
+        assert 'B-info-record' in outputs['B']
+        assert 'B-late-record' in outputs['B']
+        assert 'B-debug-record' not in outputs['B']
+        assert 'B-late-debug-record' not in outputs['B']
+        assert not any(line.startswith('A-') for line in outputs['B'].splitlines())
+
+    def test_levels_effective_when_verbose_capture_exits_last(self):
+        outputs, final_level = self._run_two_level_captures(logging.WARNING, ('B', 'A'))
+
+        self._assert_each_level_effective(outputs)
+        assert final_level == logging.WARNING
+
+    def test_levels_effective_when_verbose_capture_exits_first(self):
+        outputs, final_level = self._run_two_level_captures(logging.WARNING, ('A', 'B'))
+
+        self._assert_each_level_effective(outputs)
+        assert final_level == logging.WARNING

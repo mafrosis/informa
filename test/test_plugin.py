@@ -1165,6 +1165,46 @@ class TestCliOutputIsolation:
 
         assert not inspect.iscoroutinefunction(handler)
 
+    def test_retained_router_writes_reach_saved_stream_after_last_exit(self):
+        '''A router reference held across the last capture exit still reaches the saved stream
+
+        Fails without the retained-base guard: clearing `_stdout_base` when the last
+        capture exits makes the stale router write return len(s) and lose the output.
+        '''
+        original = sys.stdout
+        base = io.StringIO()
+        retained: dict[str, object] = {}
+        stale_result: dict[str, object] = {}
+        capture_installed = threading.Event()
+        release_holder = threading.Event()
+
+        def holder():
+            with capture_cli_output() as buf:
+                buf.write('captured\n')
+                retained['router'] = sys.stdout
+                capture_installed.set()
+                assert release_holder.wait(5)
+            # the capture has exited, so this thread writes uncaptured through the
+            # router reference it retained while the capture was active
+            stale_result['written'] = retained['router'].write('stale-thread-output')
+            assert sys.stdout is base
+
+        sys.stdout = base
+        thread = threading.Thread(target=holder)
+        try:
+            thread.start()
+            assert capture_installed.wait(5)
+            assert sys.stdout is not base
+        finally:
+            release_holder.set()
+            thread.join(5)
+            sys.stdout = original
+
+        assert not thread.is_alive()
+        assert sys.stdout is original
+        assert stale_result.get('written') == len('stale-thread-output')
+        assert base.getvalue() == 'stale-thread-output'
+
 
 class TestExecutionResult:
     '''InformaPlugin.execute reports an outcome instead of only alarming'''
