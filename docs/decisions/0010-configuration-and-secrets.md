@@ -11,6 +11,11 @@ changes the process working directory, so the sentence above saying it reloads c
 changing directory" no longer describes the mechanism. Config is still reloaded on every
 execution, and directories resolve to absolute paths.
 
+Amended by [0018](0018-plugin-shared-state-isolation.md): the `slsk` sentence saying it
+"temporarily maps `CA_CERT` to `REQUESTS_CA_BUNDLE` around its API calls" no longer describes the
+mechanism. `CA_CERT` is now passed as `verify_ssl` to `slsk`'s own `SlskdClient`, and the
+environment swap is removed. The other environment examples stand.
+
 Amended by the `tailscale-oauth` change (2026-12-23): the `TAILSCALE_API_KEY` environment example is
 replaced by `TAILSCALE_OAUTH_CLIENT_ID` and `TAILSCALE_OAUTH_CLIENT_SECRET`, which the
 `tailscale_dns` plugin exchanges on every run for a one-hour access token. The other environment
@@ -45,7 +50,8 @@ in `e6a0279`; no comprehensive configuration rationale is recorded.
   `MEGADLZ_DIR`, `WESTPAC_STATEMENTS_DIR`, and `MP3HOME`, alongside `STATE_DIR`, `CONFIG_DIR`,
   `TEMPLATE_DIR`, and `XDG_CONFIG_HOME`.
   `SLSKD_NUM_ALBUMS` is non-secret runtime configuration, and `slsk` temporarily maps `CA_CERT` to
-  `REQUESTS_CA_BUNDLE` around its API calls.
+  `REQUESTS_CA_BUNDLE` around its API calls. *(Amended by `0018`: `slsk` now scopes `CA_CERT` to its
+  own client's TLS verification, and no longer touches `REQUESTS_CA_BUNDLE`.)*
 - Environment values are not all read at the same time: `mp3.MP3HOME` is captured at module import,
   whereas values read inside functions follow invocation-time environment state.
 - Other environment-specific settings remain module constants or inline literals, including

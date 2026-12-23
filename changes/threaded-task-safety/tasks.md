@@ -2,23 +2,23 @@
 
 ## 1. Scope `slsk` TLS to its own client
 
-- [ ] 1.1 Add failing tests in `test/test_plugin_slsk.py` for `slsk.get_client`, patching
+- [x] 1.1 Add failing tests in `test/test_plugin_slsk.py` for `slsk.get_client`, patching
   `informa.plugins.slsk.SlskdClient` where the constructor is looked up: with a `CA_CERT` path set,
   the client is constructed with that path as `verify_ssl`; with `CA_CERT` unset or empty,
   `verify_ssl` is `True`; a missing `SLSKD_API_KEY` still raises `MissingSlskdApiKey`; and
   constructing the client does not create or modify `REQUESTS_CA_BUNDLE`
-- [ ] 1.2 Add failing tests that `slsk.fetch_user_file_listing` and `slsk.enqueue_download` leave
+- [x] 1.2 Add failing tests that `slsk.fetch_user_file_listing` and `slsk.enqueue_download` leave
   `REQUESTS_CA_BUNDLE` untouched while executing: with `CA_CERT` set, the mocked client observes the
   variable during each API call, both initially unset and set to a sentinel, rather than checking only
   after the old decorator would have restored it
-- [ ] 1.3 Implement the scoped verification in `slsk.get_client`, delete `slskd_ca_context` and its
+- [x] 1.3 Implement the scoped verification in `slsk.get_client`, delete `slskd_ca_context` and its
   decorators from `fetch_user_file_listing` and `enqueue_download`, and remove the now-unused
   `contextlib` and `functools` imports; confirm the tests from 1.1 and 1.2 pass
-- [ ] 1.4 Write `docs/decisions/0018-plugin-shared-state-isolation.md` with status `Proposed`,
+- [x] 1.4 Write `docs/decisions/0018-plugin-shared-state-isolation.md` with status `Proposed`,
   covering design decisions 1–4, their process/thread boundaries and residual risks, and the design's
   record-coverage conclusion; name its amendment of `0010`'s `REQUESTS_CA_BUNDLE` sentence and add
   its row to `docs/decisions/README.md`
-- [ ] 1.5 Mark record `0010` `Accepted (amended)` with an amendment block naming `0018`, update its
+- [x] 1.5 Mark record `0010` `Accepted (amended)` with an amendment block naming `0018`, update its
   index row, and confirm the record's other environment claims stand
 - [ ] 1.6 Run `{gate}` including `make typecheck`, and commit this group
 

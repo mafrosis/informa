@@ -1,6 +1,4 @@
-import contextlib
 import datetime
-import functools
 import json
 import logging
 import os
@@ -51,11 +49,22 @@ def run(plugin):
 
 
 def get_client() -> SlskdClient:
+    '''
+    Build the slskd API client, with TLS verification scoped to it
+
+    Returns:
+        A configured SlskdClient
+
+    Raises:
+        MissingSlskdApiKey: If SLSKD_API_KEY is not set
+    '''
     slskd_api_key = os.environ.get('SLSKD_API_KEY')
     if not slskd_api_key:
         raise MissingSlskdApiKey
 
-    return SlskdClient('https://slsk.mafro.net', slskd_api_key)
+    # verify_ssl is carried by this client's own session, so CA_CERT never touches
+    # the process trust store other plugins use
+    return SlskdClient('https://slsk.mafro.net', slskd_api_key, verify_ssl=os.environ.get('CA_CERT') or True)
 
 
 def _num_albums() -> int:
@@ -134,41 +143,6 @@ def main(state: State, config: Config) -> int:
     return total
 
 
-def slskd_ca_context(func):
-    '''
-    Decorator which temporarily sets REQUESTS_CA_BUNDLE from CA_CERT environment variable.
-    Restores original environment setting on exit.
-
-    Returns:
-        The wrapped function
-    '''
-
-    @functools.wraps(func)
-    def wrapper(*args, **kwargs):
-        original_ca = os.environ.get('REQUESTS_CA_BUNDLE')
-        slskd_ca = os.environ.get('CA_CERT')
-
-        if not slskd_ca:
-            logger.warning('CA_CERT not set, skipping certificate override')
-            return func(*args, **kwargs)
-
-        try:
-            os.environ['REQUESTS_CA_BUNDLE'] = slskd_ca
-            logger.debug('Temporarily set REQUESTS_CA_BUNDLE to CA_CERT: %s', slskd_ca)
-            return func(*args, **kwargs)
-        finally:
-            if original_ca is not None:
-                os.environ['REQUESTS_CA_BUNDLE'] = original_ca
-                logger.debug('Restored REQUESTS_CA_BUNDLE to original value: %s', original_ca)
-            else:
-                with contextlib.suppress(KeyError):
-                    del os.environ['REQUESTS_CA_BUNDLE']
-                    logger.debug('Removed REQUESTS_CA_BUNDLE environment variable')
-
-    return wrapper
-
-
-@slskd_ca_context
 def fetch_user_file_listing(user: User, state_dir: pathlib.Path) -> pl.DataFrame | None:
     '''
     Fetch and process user's file listing from Soulseek using slskd API
@@ -237,7 +211,6 @@ def fetch_user_file_listing(user: User, state_dir: pathlib.Path) -> pl.DataFrame
     return df
 
 
-@slskd_ca_context
 def enqueue_download(username: str, files: list) -> int:
     '''
     Enqueues downloads from a specific user using the slskd API.

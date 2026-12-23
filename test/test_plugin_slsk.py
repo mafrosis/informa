@@ -142,6 +142,128 @@ class TestNumAlbums:
         assert slsk._num_albums() == 3
 
 
+class TestGetClient:
+    '''slsk.get_client scopes TLS verification to its own slskd client
+
+    Fails without the scoped-verification contract: get_client never passed verify_ssl,
+    and the slsk CA was instead imposed on the whole process through REQUESTS_CA_BUNDLE.
+    '''
+
+    def test_ca_cert_set_passes_path_as_verify_ssl(self, monkeypatch):
+        monkeypatch.setenv('SLSKD_API_KEY', 'x')
+        monkeypatch.setenv('CA_CERT', '/etc/informa/ca.pem')
+
+        with patch('informa.plugins.slsk.SlskdClient') as mock_client:
+            slsk.get_client()
+
+        assert mock_client.call_args.kwargs['verify_ssl'] == '/etc/informa/ca.pem'
+
+    def test_ca_cert_unset_passes_true(self, monkeypatch):
+        monkeypatch.setenv('SLSKD_API_KEY', 'x')
+        monkeypatch.delenv('CA_CERT', raising=False)
+
+        with patch('informa.plugins.slsk.SlskdClient') as mock_client:
+            slsk.get_client()
+
+        assert mock_client.call_args.kwargs['verify_ssl'] is True
+
+    def test_ca_cert_empty_passes_true(self, monkeypatch):
+        monkeypatch.setenv('SLSKD_API_KEY', 'x')
+        monkeypatch.setenv('CA_CERT', '')
+
+        with patch('informa.plugins.slsk.SlskdClient') as mock_client:
+            slsk.get_client()
+
+        assert mock_client.call_args.kwargs['verify_ssl'] is True
+
+    def test_missing_api_key_raises(self, monkeypatch):
+        monkeypatch.delenv('SLSKD_API_KEY', raising=False)
+
+        with pytest.raises(slsk.MissingSlskdApiKey):
+            slsk.get_client()
+
+    def test_client_construction_does_not_touch_requests_ca_bundle(self, monkeypatch):
+        monkeypatch.setenv('SLSKD_API_KEY', 'x')
+        monkeypatch.setenv('CA_CERT', '/etc/informa/ca.pem')
+        monkeypatch.delenv('REQUESTS_CA_BUNDLE', raising=False)
+
+        with patch('informa.plugins.slsk.SlskdClient'):
+            slsk.get_client()
+
+        assert 'REQUESTS_CA_BUNDLE' not in os.environ
+
+
+class TestApiCallsLeaveRequestsCaBundle:
+    '''slsk API calls leave REQUESTS_CA_BUNDLE untouched while they execute
+
+    Fails without the scoped-verification contract: the removed slskd_ca_context
+    decorator set REQUESTS_CA_BUNDLE to CA_CERT during each API call, so concurrent
+    HTTPS requests from other plugins verified against the slsk CA in that window.
+    The value is observed by the mocked client during the call, not only afterwards.
+    '''
+
+    def _fetch_observing_bundle(self, monkeypatch, tmp_path, sentinel):
+        monkeypatch.setenv('SLSKD_API_KEY', 'x')
+        monkeypatch.setenv('CA_CERT', '/etc/informa/ca.pem')
+        if sentinel is None:
+            monkeypatch.delenv('REQUESTS_CA_BUNDLE', raising=False)
+        else:
+            monkeypatch.setenv('REQUESTS_CA_BUNDLE', sentinel)
+        observed = {}
+
+        def browse_side_effect(username):
+            observed['during_call'] = os.environ.get('REQUESTS_CA_BUNDLE')
+            return {'directories': [{'name': 'C:/music/Artist - Album', 'files': [{'filename': '01.mp3'}]}]}
+
+        with patch('informa.plugins.slsk.get_client') as mock_client:
+            mock_client.return_value.users.browse.side_effect = browse_side_effect
+            slsk.fetch_user_file_listing(slsk.User('u'), tmp_path)
+
+        return observed
+
+    def _enqueue_observing_bundle(self, monkeypatch, sentinel):
+        monkeypatch.setenv('SLSKD_API_KEY', 'x')
+        monkeypatch.setenv('CA_CERT', '/etc/informa/ca.pem')
+        if sentinel is None:
+            monkeypatch.delenv('REQUESTS_CA_BUNDLE', raising=False)
+        else:
+            monkeypatch.setenv('REQUESTS_CA_BUNDLE', sentinel)
+        observed = {}
+
+        def enqueue_side_effect(username, files):
+            observed['during_call'] = os.environ.get('REQUESTS_CA_BUNDLE')
+
+        with patch('informa.plugins.slsk.get_client') as mock_client:
+            mock_client.return_value.transfers.enqueue.side_effect = enqueue_side_effect
+            slsk.enqueue_download('u', [{'filename': '01.mp3'}])
+
+        return observed
+
+    def test_fetch_user_file_listing_unset_stays_unset_during_call(self, monkeypatch, tmp_path):
+        observed = self._fetch_observing_bundle(monkeypatch, tmp_path, sentinel=None)
+
+        assert observed['during_call'] is None
+        assert 'REQUESTS_CA_BUNDLE' not in os.environ
+
+    def test_fetch_user_file_listing_sentinel_unchanged_during_call(self, monkeypatch, tmp_path):
+        observed = self._fetch_observing_bundle(monkeypatch, tmp_path, sentinel='sentinel-bundle')
+
+        assert observed['during_call'] == 'sentinel-bundle'
+        assert os.environ['REQUESTS_CA_BUNDLE'] == 'sentinel-bundle'
+
+    def test_enqueue_download_unset_stays_unset_during_call(self, monkeypatch):
+        observed = self._enqueue_observing_bundle(monkeypatch, sentinel=None)
+
+        assert observed['during_call'] is None
+        assert 'REQUESTS_CA_BUNDLE' not in os.environ
+
+    def test_enqueue_download_sentinel_unchanged_during_call(self, monkeypatch):
+        observed = self._enqueue_observing_bundle(monkeypatch, sentinel='sentinel-bundle')
+
+        assert observed['during_call'] == 'sentinel-bundle'
+        assert os.environ['REQUESTS_CA_BUNDLE'] == 'sentinel-bundle'
+
+
 class TestFetchUserFileListing:
     '''slsk.fetch_user_file_listing writes its cache under the plugin's state directory
 
