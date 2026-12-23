@@ -1,15 +1,14 @@
 # threaded-task-safety — report
 
-**Last stage:** implement · **Next:** review (targeted check recommended) · **State:** running
+**Last stage:** review · **Next:** archive · **State:** running
 **Updated:** 2026-12-23
 
 ## Where it stands
 
-propose ✓ · review-proposal Refine ✓ · implement 21/21 ✓ · review 1: Changes required → fixes applied ✓ · archive —
+propose ✓ · review-proposal Refine ✓ · implement 21/21 ✓ · review 1: Changes required → fixes applied ✓ · review 2: Approved ✓ · archive —
 
-All tasks are ticked, including the two review-1 fix tasks (R1.1, R1.2). R1.3 was fixed in
-place by the review round and verified still present (`test_plugin.py`'s
-`TestCliOutputIsolation` focused cases with mutation comments).
+Review 2 confirmed R1.1 and R1.2 fixed and R1.3's pins effective. The targeted check and full
+gate are green; no findings remain.
 
 ## Waiting on you
 
@@ -35,41 +34,19 @@ Nothing — the flow is running.
 - [implement R1.1] Overlapping captures set the logger to the most verbose of the active captures' levels (`min` of the tracked levels), recomputed on every exit — over per-entrant overwrite with count-only restore, which left the last entrant's level in place and suppressed the more verbose capture's records; still inside record `0018`'s contract (exact original level restored on the last exit, in `finally`, either order, exceptional exits)
 - [implement R1.2] The last capture exit restores `sys.stdout` but keeps `_stdout_base` referenced — over clearing it, which made a router reference retained across that exit drop its writes (`return len(s)`); the next capture entry re-saves the base, so no stale reference survives into a new capture. Still inside record `0018`'s contract (every non-capturing thread's write reaches the saved underlying stream)
 
-## Implementation Complete: review-1 fixes
+## Review 2 Complete: threaded-task-safety
 
-Pre-existing unrelated `docker-compose.yml` and `slsk_migrate.py` changes remain untouched and uncommitted.
+**Verdict:** Approved
+**Findings:** 0 (Proposal: 0, Quality: 0, Security: 0, Tests: 0)
+**Fixed in this commit:** 0 (route A — tests and docs, gate green)
+**Tasks written:** 0 (route B — bugs and proposal-adherence defects)
+**Awaiting your decision:** 0 (route C — design, or the proposal itself)
+**Review-derived:** 0 of 0 (against work no proposal asked for; user-observable: 0)
+**Deferred:** 0 (structural cleanups; neither fixed nor tasked)
+**Grounding:** gate passed; coverage gaps per module not declared; guards mutated 9
+**Written:** review.md (Review 2) — 27 lines against design.md's 137
 
-**Change:** threaded-task-safety
-**Progress:** 21/21 tasks complete ✓ (R1.1, R1.2 this session; R1.3 verified in place from review 1)
-
-### Completed This Session
-- [x] R1.1 Overlapping logger captures keep their requested level effective until their own exit — `capture_plugin_logs` tracks active capture levels per logger, sits the logger at `min` of them, recomputes on each exit, and restores the exact original level on the last exit; regression tests in both exit orders (`TestCapturePluginLogsOverlappingLevels`), each confirmed red against the pre-fix code (`Fails without the min-of-active-levels guard: …` comment)
-- [x] R1.2 Retained routing-stream writes reach the saved underlying stream across the last capture exit — the teardown no longer clears `_stdout_base`; synchronised regression test `test_retained_router_writes_reach_saved_stream_after_last_exit`, confirmed red against the pre-fix code (`Fails without the retained-base guard: …` comment)
-- [x] R1.3 verified still in place: the five focused stdout/local-dispatch cases with mutation comments from review 1's route-A fix
-
-### Recommended Test Plan
-- Full gate: `make lint`, `make check`, `make test` (316 passed), `make typecheck` (25 source files) — all green this session
-- Narrower re-run of the touched surface: `hatch run test:test test/test_plugin_hsbc_statements.py test/test_plugin.py::TestCliOutputIsolation`
-- Manual: run two concurrent CLI commands against one plugin and confirm each response holds only its own output; a response body still holds partial output after an in-command error
-
-### Review Recommendation
-
-**Skip the round — run the targeted check instead: `hatch run test:test test/test_plugin_hsbc_statements.py test/test_plugin.py::TestCliOutputIsolation`** (`next-scope: targeted`)
-
-Conditions unmet: 0 of 4. Provenance: this session's work is the prior review's own R1.1–R1.2 fixes, so a following round could block only on a user-observable defect — the round's conclusion is largely predetermined, which is why the targeted check replaces it rather than a full round.
-
-| Signal | This session |
-|---|---|
-| Production lines changed | ≈15 in `informa/lib/utils.py` (2 deletions, rest reworked in place) |
-| New mechanism, interface or module boundary | none — both fixes stay inside `capture_plugin_logs` and `_ThreadRoutingStream` |
-| Guards added, and mutation-proven red | 2 of 2 (min-of-active-levels; retained-base), both seen red before the fix |
-| Behaviours promised, and pinned by a named test | 2 of 2 findings' behaviours pinned (3 tests, both exit orders) |
-| Provenance of this session's work | prior review's R1.1–R1.2 |
-| Artifact volume | ≈130 lines across the change's artifacts this session |
-
-**What would change this:** a red targeted check, or a reading of the two `Fails without …` mutations that shows a third unguarded edge (e.g. `_stdout_base` re-save racing a retained router into a new capture).
-
-All tasks complete. Next: review — targeted: the capture concurrency classes.
+Next: archive.
 
 ## Log
 
@@ -79,4 +56,5 @@ All tasks complete. Next: review — targeted: the capture concurrency classes.
 | 2026-12-23 | review-proposal | Refine; 8 findings corrected, 19/19 tasks open | |
 | 2026-12-23 | implement | 19/19 tasks complete; gate green each group | 38c0c29, 0642780, 78e50e5, aee053e, 204dffb |
 | 2026-12-23 | review | Review 1 Changes required; R1.3 fixed, R1.1–R1.2 open | 8f52caa |
-| 2026-12-23 | implement | R1.1–R1.2 fixed, 21/21 complete; gate green; coverage checks not declared in PROJECT.md | (this commit) |
+| 2026-12-23 | implement | R1.1–R1.2 fixed, 21/21 complete; gate green; coverage checks not declared in PROJECT.md | 967f07c |
+| 2026-12-23 | review | Review 2 Approved; targeted check, nine mutations and full gate green; no findings | (this commit) |

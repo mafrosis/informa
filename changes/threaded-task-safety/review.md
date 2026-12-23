@@ -38,3 +38,31 @@ Findings against review-derived work: 0 of 3.
 
 1. R1.1: preserve all active captures' requested levels through either exit order, with differing-level concurrency tests.
 2. R1.2: preserve uncaptured-thread writes through a router reference held across the last capture exit, with a synchronised regression test.
+
+## Review 2
+
+**Verdict:** Approved
+
+**Scope:** targeted R1.1–R1.3 verification using `hatch run test:test test/test_plugin_hsbc_statements.py test/test_plugin.py::TestCliOutputIsolation`; no other surface was reviewed.
+
+### Grounding
+
+- Targeted check: passed, 316 tests. The Hatch script includes the whole `test` directory in addition to the supplied paths.
+- Gate: `make lint`, `make check`, `make test` (316 passed), and conditional `make typecheck` (25 source files) passed.
+- Prior findings: R1.1's entry and non-last-exit level mutations each went red; R1.2's restored `_stdout_base = None` mutation went red; all six R1.3 routing/restoration/local-dispatch mutations went red. The two differing-level exit-order tests passed unmutated.
+- Coverage / coverage gaps: neither command is declared in `PROJECT.md`; skipped.
+- `git status --short` before triage showed only pre-existing `docker-compose.yml` and `slsk_migrate.py` changes; all nine mutations were restored and source diffs checked empty.
+
+### Findings
+
+None. R1.1 and R1.2 are genuinely fixed, R1.3's pins remain effective, and no new instance of either review class was found in those fixes.
+
+### Deferred — follow-up change
+
+None.
+
+Findings against review-derived work: 0 of 0.
+
+### Recommended fixes
+
+None.
