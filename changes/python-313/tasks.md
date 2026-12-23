@@ -2,9 +2,9 @@
 
 ## 1. Python 3.13 metadata and development documentation
 
-- [ ] 1.1 Update `pyproject.toml`: set `requires-python = ">=3.13"`, replace the
-  `Programming Language :: Python :: 3.12` classifier with `Programming Language :: Python :: 3.13`,
-  and make `legacy-cgi` unconditional by removing its `python_version >= '3.13'` marker
+- [ ] 1.1 Update `pyproject.toml`: set `requires-python = ">=3.13"` and replace the
+  `Programming Language :: Python :: 3.12` classifier with `Programming Language :: Python :: 3.13`;
+  leave the existing `legacy-cgi` marker in place until the Feedparser update removes that dependency
 - [ ] 1.2 Update `README.md` Development and `AGENTS.md` Python version guidance to Python 3.13+ and
   remove the stale "currently 3.14" note
 - [ ] 1.3 Run `{gate}` including `make typecheck`, confirm Ruff accepts the source with Python 3.13 as
@@ -22,30 +22,45 @@
 ## 3. Maintained minor and patch dependency bumps
 
 - [ ] 3.1 Bump `feedparser` to `6.0.14`, `paho-mqtt` to `~=2.2.0`, `playwright` to `1.66.1`, and
-  `slskd_api` to `0.2.4` in `pyproject.toml`
-- [ ] 3.2 Run `make test` and `make typecheck`; make only the compatibility edits needed in `informa/`
-  if a bumped package changed an API, and if a bump requires a behaviour migration beyond that, keep its
-  previous pin and record the deferral in the group commit message
-- [ ] 3.3 Run `{gate}` including `make typecheck` and commit this group
+  `slskd_api` to `0.2.4` in `pyproject.toml`, and remove the `legacy-cgi` dependency that Feedparser
+  6.0.14 no longer needs
+- [ ] 3.2 Add focused tests that parse real RSS through Feedparser, exercise real paho client/publish
+  helpers with network I/O mocked, and drive the real `slskd_api` `users.browse` and
+  `transfers.enqueue` surfaces with HTTP transport mocked; do not replace the dependency under test
+  with a wholesale mock
+- [ ] 3.3 Run `make test` and `make typecheck` with `legacy-cgi` absent; make only the compatibility
+  edits needed in `informa/` if a bumped package changed an API, with a focused test that fails without
+  each such edit under the new version. If a bump requires a broader or unverifiable migration, keep its
+  previous pin, restore any superseded compatibility dependency, and record the deferral in the group
+  commit message
+- [ ] 3.4 Run `{gate}` including `make typecheck`, rerun the suite with `DeprecationWarning` treated as
+  an error, and commit this group
 
-## 4. Maintained major dependency bumps
+## 4. Maintained major dependency bumps and unused dependency removal
 
-- [ ] 4.1 Attempt `rich` `~=15.0` in `pyproject.toml`; run `make test` and `make typecheck`, update
-  `informa/lib/pretty.py` only for required API compatibility, and keep the bump only if tests and
-  typecheck pass; otherwise restore `rich~=14.0` and record the deferral
-- [ ] 4.2 Attempt `paramiko` `~=5.1`; run `make test` and `make typecheck`, update
-  `informa/plugins/megadl.py` only for required API compatibility, and keep the bump only if tests and
-  typecheck pass; otherwise restore `paramiko~=3.4.0` and record the deferral
-- [ ] 4.3 Attempt `uvicorn` `0.58.0`; run `make test` and `make typecheck`, update `informa/main.py`
-  only for required API compatibility, and keep the bump only if tests and typecheck pass; otherwise
-  restore `uvicorn==0.35.0` and record the deferral
-- [ ] 4.4 Attempt `polars` `~=2.2`; run `make test` and `make typecheck`, update
-  `informa/plugins/slsk.py` only for required API compatibility, and keep the bump only if tests and
-  typecheck pass; otherwise restore `polars~=1.30.0` and record the deferral
-- [ ] 4.5 Attempt `pyarrow` `~=27.0`; run `make test` and `make typecheck`, and keep the bump only if
-  tests and typecheck pass; otherwise restore `pyarrow~=23.0` and record the deferral
-- [ ] 4.6 Run `{gate}` including `make typecheck`, name any deferred packages and their retained pins in
-  the commit message, and commit this group
+- [ ] 4.1 Attempt `rich` `~=15.0` in `pyproject.toml`; add real Console/Table rendering coverage for
+  `informa/lib/pretty.py`, run `make test` and `make typecheck`, and make only required compatibility
+  edits with focused regression tests. Keep the bump only with that evidence; otherwise restore
+  `rich~=14.0` and record the deferral
+- [ ] 4.2 Attempt `paramiko` `~=5.1`; exercise `informa/plugins/megadl.py` SSH setup with a real
+  `SSHClient` and policy while mocking only network transport, run `make test` and `make typecheck`, and
+  make only required compatibility edits with focused regression tests. Keep the bump only with that
+  evidence; otherwise restore `paramiko~=3.4.0` and record the deferral
+- [ ] 4.3 Attempt `uvicorn` `0.58.0`; add real `uvicorn.Config`/`Server` construction coverage for
+  `informa.main.start`, run `make test` and `make typecheck`, and make only required compatibility edits
+  with focused regression tests. Keep the bump only with that evidence; otherwise restore
+  `uvicorn==0.35.0` and record the deferral. The container server smoke remains a final verification
+- [ ] 4.4 Attempt `polars` `~=2.2`; cover the real IPC round trip and display-configuration call sites
+  in `informa/plugins/slsk.py`, run `make test` and `make typecheck`, and make only required compatibility
+  edits with focused regression tests. Keep the bump only with that evidence; otherwise restore
+  `polars~=1.30.0` and record the deferral
+- [ ] 4.5 Remove the unused direct `pyarrow` dependency from `pyproject.toml`, confirm it is absent from
+  the synchronized test environment, and run the real Polars IPC tests plus `make test` and
+  `make typecheck` without it
+- [ ] 4.6 Confirm every compatibility edit has a focused test that fails without it under the new
+  dependency version, run `{gate}` including `make typecheck` and the suite with `DeprecationWarning`
+  treated as an error, name any deferred packages and their retained pins in the commit message, and
+  commit this group
 
 ## 5. Debian Python 3.13 runtime with Chromium and decision records
 
@@ -58,17 +73,23 @@
   preserving the unrelated pre-existing uncommitted edits in that file, and stage only the build-arg
   hunk for this group's commit
 - [ ] 5.3 Write `docs/decisions/0017-python-313-production-runtime.md` with status `Proposed` and
-  Status, Context, Decision and Consequences sections, recording the Python 3.13-only target, shared
+  Status, Context, Decision and Consequences sections, recording the Python 3.13 minimum target, shared
   `python:3.13-slim-bookworm` builder/runtime, Chromium-only Playwright installation, rejected official
-  Playwright image and browser alternatives, and consequences; add its row to
-  `docs/decisions/README.md`
+  Playwright image and browser alternatives, and consequences; declare that it amends `0012` and add its
+  row to `docs/decisions/README.md`
 - [ ] 5.4 Amend `docs/decisions/0012-vendored-libraries-and-distribution.md`: add an amendment block
   under Status naming `0017` and the builder/runtime base change, and verify its
   `docs/decisions/README.md` row remains `Accepted (amended)`
-- [ ] 5.5 Build with `make build` and smoke-test the image: `python --version` reports Python 3.13,
-  `import playwright` succeeds, headless Chromium launches and screenshots a `data:` URL, and the
-  server starts with `/health` returning `{"status": "healthy"}`; confirm `kindle_gcal` remains
-  disabled
-- [ ] 5.6 Set record `0017` status to `Accepted` and update its row in `docs/decisions/README.md`
-- [ ] 5.7 Run `{gate}` including `make typecheck` and commit this group, staging only the
+- [ ] 5.5 Record the current production image ID for rollback, build with `make build`, and smoke-test
+  `ghcr.io/mafrosis/informa:dev` in temporary containers: use `docker run --entrypoint python` to
+  confirm Python 3.13 and `import playwright`, launch headless
+  Chromium and screenshot a `data:` URL, then start the server with `--plugins dans` on an ephemeral
+  loopback port and confirm `/health` returns JSON equivalent to `{"status": "healthy"}`; stop and remove
+  the temporary containers
+- [ ] 5.6 Export the old production container's `AppConfig` file, create the replacement without starting
+  it, restore the file at `_get_app_config_path`, and only then start the replacement. Confirm
+  `docker compose exec informa informa --server http://localhost:3000 admin list` reports `kindle_gcal`
+  as Disabled and `/health` is healthy
+- [ ] 5.7 Set record `0017` status to `Accepted` and update its row in `docs/decisions/README.md`
+- [ ] 5.8 Run `{gate}` including `make typecheck` and commit this group, staging only the
   `docker-compose.yml` hunk from 5.2
