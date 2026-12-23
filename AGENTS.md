@@ -155,65 +155,117 @@ Informa is a Python-based task scheduling and automation framework built on Rock
 
 ### Plugin Development
 
-1. **Plugin Structure:**
-   ```python
-   import logging
-   from dataclasses import dataclass, field
-   from informa import app
-   from informa.lib import StateBase, ConfigBase, PluginAdapter
-   from informa.lib.plugin import InformaPlugin
-   
-   logger = PluginAdapter(logging.getLogger('informa'))
-   
-   @dataclass
-   class Config(ConfigBase):
-       # Plugin configuration fields
-       pass
-   
-   @dataclass
-   class State(StateBase):
-       # Plugin state fields beyond last_run/last_count
-       pass
-   
-   @app.task('every 12 hours')
-   def run(plugin):
-       plugin.execute()
-   
-   def main(state: State, config: Config) -> int:
-       # Plugin logic here
-       return item_count  # Always return a count
-   ```
+A plugin is a module in `informa/plugins/<name>.py`. The full authoring contract is in
+`docs/decisions/0009-plugin-authoring-contract.md`; `0004`, `0006` and `0013`-`0018` cover the
+surfaces it touches.
 
-2. **Plugin main() function:**
-   - Must accept `state: State` as first parameter
-   - Optionally accepts `config: Config` as second parameter
-   - Must return an integer count (number of items processed)
-   - Never return `None` (use `0` or `1` as appropriate)
+#### Registration
 
-3. **State Management:**
-   - Inherit from `StateBase` which provides `last_run` and `last_count`
-   - Add plugin-specific state fields as needed
-   - State is automatically persisted to JSON after execution
-   - State directory: `./state` (or `STATE_DIR` env var)
+- A module becomes a plugin only when it runs `@app.task(...)` or `@app.api(...)` at import time.
+  A module with only a Click group is imported but never registered, so its CLI never appears
+  (`0004`, `0009`).
+- Discovery imports every `informa/plugins/*.py`, converting dashes in the filename to underscores.
+  Name the file and the CLI group after the plugin: `external_ip.py` ↔ `external-ip`.
+- A failed import is isolated: the plugin is rolled back and listed with its error while every
+  other plugin still loads (`0016`). Check `informa --local admin list` for load errors.
+- The `informa` on PATH must be an editable install of this repo (or the repo venv), or
+  `informa plugin --help` shows the plugins from whenever it was last installed. Refresh it with
+  `uv tool install --force --editable .`.
 
-4. **Configuration:**
-   - Inherit from `ConfigBase` using dataclasses-json
-   - Config files are YAML in `./config/{plugin_name}.yaml`
-   - Config directory: `./config` (or `CONFIG_DIR` env var)
+#### Module shape
 
-5. **CLI Commands:**
-   - Use Click library with decorators
-   - Create a Click group named after the plugin
-   - First parameter should be `plugin: InformaPlugin` for CLI commands
-   - Common commands (`last-run`, `run`) are added automatically
+```python
+import logging
+from dataclasses import dataclass, field
 
-6. **Task Scheduling:**
-   - Use `@app.task()` decorator with Rocketry condition strings
-   - Examples: `'every 12 hours'`, `'daily at 09:00'`, `'every 5 mins'`
+import click
 
-7. **API Routes:**
-   - Use `@app.api()` decorator with FastAPI `APIRouter`
-   - Router prefix should match plugin name
+from informa import app
+from informa.lib import ConfigBase, PluginAdapter, StateBase
+from informa.lib.plugin import InformaPlugin
+
+logger = PluginAdapter(logging.getLogger('informa'))
+
+@dataclass
+class Config(ConfigBase):  # optional
+    some_setting: str = 'default'
+
+@dataclass
+class State(StateBase):
+    seen: list[str] = field(default_factory=list)
+
+@app.task('every 12 hours')
+def run(plugin):
+    plugin.execute()
+
+def main(state: State, config: Config | None = None) -> int:
+    # Plugin logic here
+    return processed_count
+
+@click.group(name='my-plugin')
+def cli():
+    'My plugin CLI'
+
+@cli.command
+def current(plugin: InformaPlugin):
+    'Inspect state without running the plugin'
+```
+
+- `logger = PluginAdapter(...)` is required: `execute` dereferences it (`0009`).
+- `State` and `Config` are conventions, not requirements: discovery takes the first sorted
+  subclass of `StateBase`/`ConfigBase` in the module (`0009`). Never import another plugin's
+  `State`/`Config` into yours, or sorted inspection may select it.
+- `main` accepts `state` first, and `config` only when the plugin declares a `Config`. An empty
+  config file makes `execute` call `main(state)`, so give the config parameter a default if the
+  file can be empty (`0010`).
+- `main` returns an integer item count. `execute` turns `None` into `1`, but never rely on that.
+
+#### Scheduled execution
+
+- The scheduled wrapper should call `plugin.execute()`. It loads state and config, runs `main`
+  under the plugin's execution lock, persists state and publishes telemetry (`0003`, `0013`,
+  `0015`).
+- `execute` alarms on `AppError`, dataclasses `ValidationError` and unexpected exceptions, then
+  records `last_run`/`last_count` on success (`0008`, `0014`).
+- A task that writes state without `execute` must hold `plugin.execution_guard()` across its whole
+  load-modify-write sequence, or it can race a scheduled run (`0018`).
+- Scheduled work runs in Rocketry worker threads. Do not rely on the process working directory or
+  mutate process-global state (environment variables, `sys.stdout`, logger levels) without scoping
+  and restoring it (`0013`, `0018`).
+
+#### State and configuration
+
+- `State` is JSON at `<STATE_DIR>/informa.plugins.<name>.json`; `Config` is YAML at
+  `<CONFIG_DIR>/informa.plugins.<name>.yaml` (`0005`).
+- `STATE_DIR` defaults to `./state`, `CONFIG_DIR` to `./config` and `TEMPLATE_DIR` to `./templates`.
+  Resolve every path against these absolute directories; never call `os.chdir` (`0013`).
+- State is written atomically and only after a successful run. An existing but invalid state file
+  raises `StateJsonDecodeError` instead of resetting (`0015`).
+- Do not read state at import time; `load_state()` is on demand (`0015`).
+
+#### CLI commands
+
+- Define one Click group per plugin; the group name is what `informa plugin` lists (`my-plugin`,
+  with `my_plugin` accepted as an alias).
+- Every custom command callback must take `plugin: InformaPlugin` as its first parameter, or
+  `configure_cli` drops the command at load with a logged error (`0016`). The dispatcher injects the
+  plugin; do not add `@click.pass_obj`, which hides that parameter.
+- `run` and `last-run` are added automatically only when the module defines `main` (`0016`).
+- Commands normally execute on the server over HTTP. Use `click.echo` for user-visible output:
+  stdout is captured per request and returned to the client, while return values are discarded
+  (`0007`, `0014`, `0018`).
+
+#### API routes
+
+- `@app.api(router)` attaches a FastAPI `APIRouter`; the prefix should match the plugin name.
+- API-only plugins need neither `main` nor a scheduled task (`0004`).
+
+#### Testing
+
+- Add `test/test_plugin_<name>.py` covering `main`, its failure paths and a state round trip.
+- Contract tests walk every registered plugin, so a new plugin must satisfy the CLI signature and
+  `main` conventions, not just its own tests (`0016`).
+- Run `make test`, `make check`, `make lint` and `make typecheck` before committing.
 
 ### Error Handling in Plugins
 
@@ -266,7 +318,7 @@ Informa is a Python-based task scheduling and automation framework built on Rock
 
 ### 4. Dependency Injection
 - Plugins receive their configuration and state as parameters
-- Use context passing for CLI commands (`@click.pass_obj`)
+- CLI command callbacks receive the `InformaPlugin` as their first argument from the dispatcher; do not use `@click.pass_obj`
 - FastAPI handles dependency injection for API routes
 
 ## External Integrations
@@ -279,7 +331,7 @@ Informa is a Python-based task scheduling and automation framework built on Rock
 ### MQTT/Home Assistant
 - Publish plugin state to MQTT topics
 - Use autodiscovery for HA sensor configuration
-- Default broker: `trevor:1883`
+- Broker: `MQTT_HOST`, defaulting to `trevor:1883`
 
 ### Web Scraping
 - Use `requests` with proper timeouts (default: 5 seconds)
@@ -291,10 +343,13 @@ Informa is a Python-based task scheduling and automation framework built on Rock
 
 1. **Module names:** Convert dashes to underscores in plugin file names
 2. **Plugin naming:** Full plugin names are `informa.plugins.{name}`
-3. **State persistence:** State is only saved after successful execution
-4. **Config reload:** Configuration is reloaded on every plugin execution
-5. **Working directory:** Plugins run with `state_dir` as current working directory
-6. **Return values:** Always return an integer from `main()`, never None
+3. **Registration:** A Click group alone does not register a plugin; it needs `@app.task` or `@app.api`
+4. **Stale CLI:** A new plugin missing from `informa plugin --help` usually means the `informa` on PATH is an old install; refresh it with `uv tool install --force --editable .`
+5. **State persistence:** State is only saved after successful execution
+6. **Config reload:** Configuration is reloaded on every plugin execution; an empty config file calls `main(state)` without a config
+7. **Working directory:** The server does not change directory; resolve paths against `STATE_DIR`, `CONFIG_DIR` and `TEMPLATE_DIR`
+8. **Return values:** Always return an integer from `main()`, never None
+9. **CLI arguments:** The first callback parameter must be the `InformaPlugin`, which the dispatcher passes
 
 ## Commands Reference
 
@@ -305,12 +360,12 @@ informa start --host 127.0.0.1 --port 3000
 # Start with specific plugins
 informa start --plugins tob,kindle_gcal
 
-# List plugins
-informa admin list
+# List plugins (add --local to inspect this checkout instead of a server)
+informa --local admin list
 
 # Enable/disable plugins
-informa admin enable plugin_name --persist
-informa admin disable plugin_name --persist
+informa --local admin enable plugin_name --persist
+informa --local admin disable plugin_name --persist
 
 # Run plugin CLI commands
 informa plugin {plugin_name} {command}
@@ -318,7 +373,9 @@ informa plugin {plugin_name} last-run
 informa plugin {plugin_name} run
 
 # Development
+uv tool install --force --editable .  # Refresh the CLI after adding a plugin
 make lint      # Format code with ruff
+make check     # Ruff lint checks
 make typecheck # Run mypy type checking
 make test      # Run pytest
 make dist      # Build distribution
