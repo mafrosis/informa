@@ -15,7 +15,8 @@ capture helper.
   `verify_ssl=os.environ.get('CA_CERT') or True` to `SlskdClient`, whose session carries the value;
   `slskd_ca_context`, its decorators and the environment mutation are removed. Unset or empty
   `CA_CERT` keeps normal verification.
-- A state-mutating CLI command acquires its plugin's execution lock without blocking and reports
+- Within one server process, a state-mutating CLI command acquires its plugin's execution lock
+  without blocking before its complete load–modify–write sequence, and reports
   `PluginAlreadyRunning` when the plugin is busy: `slsk.remove_completed`, `slsk.rename_user`,
   `slsk.rename_user_pattern`, `slsk.delete_cache`, `slsk.verify_completed` without `--dry-run`,
   `dans.validate` with `--fix`, and `dans.delete`. The HTTP surface already maps that error to 409.
@@ -35,6 +36,7 @@ capture helper.
 - Operational: the CLI/server pair is unchanged in shape; only the busy-plugin behaviour of direct
   state-mutating commands changes. The server image is rebuilt and restarted with the change.
 - Out of scope: reverting or weakening threaded execution; a subprocess or per-plugin isolation
-  model; authentication; changing plugin state files, CLI transport or response shapes; `dans` and
-  `slsk` state schemas; `pl.Config` display state and import-time environment snapshots such as
-  `mp3.MP3HOME`, which do not affect other plugins' correctness.
+  model; cross-process state locks between `--local` commands and the server; making read-only slsk
+  feather-cache reads atomic; authentication; changing plugin state files, CLI transport or response
+  shapes; `dans` and `slsk` state schemas; `pl.Config` display state and import-time environment
+  snapshots such as `mp3.MP3HOME`, which do not affect other plugins' correctness.
