@@ -67,9 +67,9 @@
 
 ## 5. Operator notes and record acceptance
 
-- [ ] 5.1 Update `README.md`: a direct state-mutating command reports the plugin as already running
+- [x] 5.1 Update `README.md`: a direct state-mutating command reports the plugin as already running
   and can be retried after the current run finishes, and `CA_CERT` scopes `slsk`'s outbound client
   rather than the process trust store
-- [ ] 5.2 Set `0018` to `Accepted`, update its row in `docs/decisions/README.md`, and re-check the
+- [x] 5.2 Set `0018` to `Accepted`, update its row in `docs/decisions/README.md`, and re-check the
   record-coverage list in this change's design against every standing record
-- [ ] 5.3 Run `{gate}` including `make typecheck`, and commit this group
+- [x] 5.3 Run `{gate}` including `make typecheck`, and commit this group

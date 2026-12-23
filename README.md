@@ -23,6 +23,16 @@ The `informa` command runs the server and talks to one:
 - **Timeouts**: `--timeout` (default 15s) applies to every request; `plugin <x> run` has its own
   `--timeout` (default 600s). A client timeout does **not** cancel work already running on the
   server; a retry while that work continues reports `Plugin <x> is already running`.
+- **Busy plugins**: a state-mutating command (`slsk remove-completed`, `slsk rename-user`,
+  `slsk rename-user-pattern`, `slsk delete-cache`, `slsk verify-completed`, `dans validate --fix`,
+  `dans delete`) reports `Plugin <x> is already running` (HTTP 409) while that plugin's scheduled
+  run is in progress, instead of racing it. Check what is running with `admin list` or the plugin's
+  `last-run`, and retry the command after the run finishes. Read-only commands and dry runs
+  (`slsk verify-completed --dry-run`, `dans validate` without `--fix`) keep working while a plugin
+  is busy.
+- **CA_CERT**: scopes the outbound TLS verification of the `slsk` plugin's slskd client only. It no
+  longer changes the process trust store, so other plugins' HTTPS calls always use the system
+  certificate store.
 - **Errors**: command failures print the server's message to stderr and exit nonzero. Remote
   command paths (for example `slsk verify-completed DIRECTORY`) are read on the **server**, not
   the client.

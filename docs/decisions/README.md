@@ -65,4 +65,4 @@ moment.
 | [0015](0015-server-owned-durable-plugin-state.md) | Server-owned, durable plugin state | Accepted |
 | [0016](0016-isolate-plugin-load-and-lifecycle-failures.md) | Isolate plugin load and lifecycle failures | Accepted |
 | [0017](0017-python-313-production-runtime.md) | Python 3.13 production runtime | Accepted |
-| [0018](0018-plugin-shared-state-isolation.md) | Plugin shared-state isolation | Proposed |
+| [0018](0018-plugin-shared-state-isolation.md) | Plugin shared-state isolation | Accepted |
