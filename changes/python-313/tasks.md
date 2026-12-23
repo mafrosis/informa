@@ -21,19 +21,19 @@
 
 ## 3. Maintained minor and patch dependency bumps
 
-- [ ] 3.1 Bump `feedparser` to `6.0.14`, `paho-mqtt` to `~=2.2.0`, `playwright` to `1.66.1`, and
+- [x] 3.1 Bump `feedparser` to `6.0.14`, `paho-mqtt` to `~=2.2.0`, `playwright` to `1.66.1`, and
   `slskd_api` to `0.2.4` in `pyproject.toml`, and remove the `legacy-cgi` dependency that Feedparser
   6.0.14 no longer needs
-- [ ] 3.2 Add focused tests that parse real RSS through Feedparser, exercise real paho client/publish
+- [x] 3.2 Add focused tests that parse real RSS through Feedparser, exercise real paho client/publish
   helpers with network I/O mocked, and drive the real `slskd_api` `users.browse` and
   `transfers.enqueue` surfaces with HTTP transport mocked; do not replace the dependency under test
   with a wholesale mock
-- [ ] 3.3 Run `make test` and `make typecheck` with `legacy-cgi` absent; make only the compatibility
+- [x] 3.3 Run `make test` and `make typecheck` with `legacy-cgi` absent; make only the compatibility
   edits needed in `informa/` if a bumped package changed an API, with a focused test that fails without
   each such edit under the new version. If a bump requires a broader or unverifiable migration, keep its
   previous pin, restore any superseded compatibility dependency, and record the deferral in the group
   commit message
-- [ ] 3.4 Run `{gate}` including `make typecheck`, rerun the suite with `DeprecationWarning` treated as
+- [x] 3.4 Run `{gate}` including `make typecheck`, rerun the suite with `DeprecationWarning` treated as
   an error, and commit this group
 
 ## 4. Maintained major dependency bumps and unused dependency removal
