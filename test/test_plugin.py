@@ -1,7 +1,10 @@
 import datetime
+import inspect
+import io
 import json
 import logging
 import os
+import sys
 import tempfile
 import threading
 from dataclasses import dataclass, field
@@ -24,6 +27,7 @@ from informa.exceptions import (
 )
 from informa.lib import ConfigBase, PluginAdapter, StateBase
 from informa.lib.plugin import InformaPlugin
+from informa.lib.utils import capture_cli_output
 
 
 @pytest.fixture
@@ -908,6 +912,122 @@ class TestCliHandler:
         body = json.loads(result.body)
         assert body['output'] == 'before boom\n'
         assert body['detail'] == 'kaboom'
+
+
+class TestCliOutputIsolation:
+    '''Each CLI command's stdout belongs to its own HTTP response
+
+    Fails without the thread-scoped capture contract: cli_handler's process-wide
+    redirect_stdout let concurrent handlers capture each other's output, and an
+    uncaptured thread's print landed in whichever response installed last.
+    '''
+
+    def _two_concurrent_handlers(self, plugin, printer):
+        overlap = threading.Barrier(2)
+        results: dict[str, str] = {}
+
+        def run(marker):
+            fn = make_command('x', lambda p: printer(p, marker, overlap))
+            response = plugin.cli_handler(fn)({})
+            results[marker] = response.output
+
+        threads = [threading.Thread(target=run, args=(m,)) for m in ('A', 'B')]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(5)
+
+        return results
+
+    def test_concurrent_print_handlers_capture_their_own_output(self, test_plugin):
+        def printer(plugin, marker, overlap):
+            print(f'{marker}-before')
+            overlap.wait(5)
+            print(f'{marker}-after')
+
+        results = self._two_concurrent_handlers(test_plugin, printer)
+
+        assert results['A'] == 'A-before\nA-after\n'
+        assert results['B'] == 'B-before\nB-after\n'
+
+    def test_concurrent_click_echo_handlers_capture_their_own_output(self, test_plugin):
+        def printer(plugin, marker, overlap):
+            click.echo(f'{marker}-before')
+            overlap.wait(5)
+            click.echo(f'{marker}-after')
+
+        results = self._two_concurrent_handlers(test_plugin, printer)
+
+        assert results['A'] == 'A-before\nA-after\n'
+        assert results['B'] == 'B-before\nB-after\n'
+
+    def test_uncaptured_thread_writes_reach_saved_stream_at_fd_level(self, test_plugin):
+        '''Writes from a thread with no capture go to the underlying stream, not a buffer
+
+        The uncaptured thread's output is asserted through file descriptor 1's pipe,
+        so a write into the capture buffer cannot satisfy it.
+        '''
+        original_stdout = sys.stdout
+        fd_r, fd_w = os.pipe()
+        real_stream = os.fdopen(fd_w, 'w', encoding='utf8')
+        uncaptured_done = threading.Event()
+        handler_started = threading.Event()
+
+        try:
+            sys.stdout = real_stream
+
+            def fn(plugin):
+                handler_started.set()
+                uncaptured_done.wait(5)
+                print('inside-capture')
+
+            def other_thread():
+                handler_started.wait(5)
+                sys.stdout.write('outside-thread\n')
+                sys.stdout.flush()
+                uncaptured_done.set()
+
+            t = threading.Thread(target=other_thread)
+            t.start()
+            cmd = make_command('x', fn)
+            response = test_plugin.cli_handler(cmd)({})
+            t.join(5)
+            real_stream.flush()
+        finally:
+            sys.stdout = original_stdout
+            real_stream.close()
+            fd_output = b''
+            while chunk := os.read(fd_r, 4096):
+                fd_output += chunk
+            os.close(fd_r)
+
+        assert response.output == 'inside-capture\n'
+        assert b'outside-thread' in fd_output
+        assert b'inside-capture' not in fd_output
+
+    def test_stdout_restored_after_normal_exit(self, test_plugin):
+        original = sys.stdout
+
+        with capture_cli_output() as buf:
+            print('captured')
+            assert sys.stdout is not original
+
+        assert sys.stdout is original
+        assert buf.getvalue() == 'captured\n'
+
+    def test_stdout_restored_after_exceptional_exit(self, test_plugin):
+        original = sys.stdout
+
+        with pytest.raises(ValueError, match='boom'):
+            with capture_cli_output():
+                raise ValueError('boom')
+
+        assert sys.stdout is original
+
+    def test_generated_endpoint_remains_synchronous(self, test_plugin):
+        handler = test_plugin.cli_handler(make_command('x', lambda plugin: None))
+
+        assert not inspect.iscoroutinefunction(handler)
 
 
 class TestExecutionResult:

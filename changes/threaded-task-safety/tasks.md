@@ -42,17 +42,17 @@
 
 ## 3. Capture CLI stdout per request
 
-- [ ] 3.1 Add failing tests, synchronised with events rather than timing sleeps, that two concurrent
+- [x] 3.1 Add failing tests, synchronised with events rather than timing sleeps, that two concurrent
   `InformaPlugin.cli_handler` invocations each capture only their own output for callbacks using
   `print` and `click.echo`, while writes from an uncaptured thread reach the saved underlying stream
   asserted with fd-level capture; also verify that `sys.stdout` is restored after normal and
   exceptional exits, partial output is retained on the existing error path, and the generated
   endpoint remains synchronous
-- [ ] 3.2 Implement `capture_cli_output` in `informa/lib/utils.py` with lock-free write routing and a
+- [x] 3.2 Implement `capture_cli_output` in `informa/lib/utils.py` with lock-free write routing and a
   yielded buffer that remains readable after exit; use it in `InformaPlugin.cli_handler` in place of
   `contextlib.redirect_stdout` without changing the synchronous endpoint or return/error ordering,
   then confirm the tests from 3.1 and the existing `TestCliHandler` mapping tests pass
-- [ ] 3.3 Run `{gate}` including `make typecheck`, and commit this group
+- [x] 3.3 Run `{gate}` including `make typecheck`, and commit this group
 
 ## 4. Scope shared logger capture to the capturing thread
 

@@ -2,7 +2,6 @@ import contextlib
 import datetime
 import decimal
 import inspect
-import io
 import json
 import logging
 import os
@@ -36,7 +35,7 @@ from informa.exceptions import (
     StateJsonDecodeError,
 )
 from informa.lib import ConfigBase, PluginAdapter, StateBase
-from informa.lib.utils import now_aest, raise_alarm
+from informa.lib.utils import capture_cli_output, now_aest, raise_alarm
 
 F = TypeVar('F', bound=Callable[..., Any])
 
@@ -245,8 +244,8 @@ class InformaPlugin:
                 if isinstance(p.type, click.types.Path):
                     kwargs[p.name] = pathlib.Path(kwargs[p.name])
 
-            # Capture stdout from the CLI function and send in HTTP response
-            with contextlib.redirect_stdout(io.StringIO()) as f:
+            # Capture this request's stdout from its own thread and send it in the response
+            with capture_cli_output() as f:
                 try:
                     # inner_callback is attached dynamically by Informa.configure_cli, so it is
                     # not visible to mypy as a Command attribute.
