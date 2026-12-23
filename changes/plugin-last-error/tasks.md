@@ -20,13 +20,13 @@ run `{gate}` including `make typecheck` because they touch `informa/`; group 4 r
 - [x] 2.3 Write failing execution/MQTT tests: a caught failure publishes only after its failure-state write succeeds, a first-run failure reaches the helper, failure publication uses the same DEBUG suppression as success, a subsequent successful run publishes the cleared error, and a telemetry exception on the failure path is logged without replacing the original result.
 - [x] 2.4 Extend `InformaPlugin` with the two metadata attributes and update `refresh_metadata`, success/failure assignments, `plugin_list` (both keys on every row), `informa.cli.list_plugins` status rendering, and `last_run_impl` to implement the tests from 2.1.
 - [x] 2.5 Update `publish_plugin_run_to_mqtt` to tolerate null run metadata and publish the retained `last_error` topic on every call, add the third `setup_mqtt` autodiscovery sensor, and invoke the helper after successful failure persistence under the existing DEBUG gate with telemetry failures contained, implementing the tests from 2.2–2.3.
-- [ ] 2.6 Confirm the tests from 2.1–2.3 pass, run `{gate}` plus `make typecheck`, and commit the group.
+- [x] 2.6 Confirm the tests from 2.1–2.3 pass, run `{gate}` plus `make typecheck`, and commit the group.
 
 ## 3. Log alarms with the exception at INFO and DEBUG
 
-- [ ] 3.1 Write a failing `raise_alarm` test in `test/test_plugin.py`, patching `informa.lib.utils.mailgun.send`: parameterise INFO and DEBUG effective levels and assert the emitted record uses the supplied alarm message and carries `exc_info` with the original traceback.
-- [ ] 3.2 In `raise_alarm`, replace the DEBUG-only branch with `logger.error(msg, exc_info=ex)` whenever `ex` is given; keep the Mailgun send and DEBUG suppression in `mailgun.send` unchanged.
-- [ ] 3.3 Confirm the test from 3.1 passes, run `{gate}` plus `make typecheck`, and commit the group.
+- [x] 3.1 Write a failing `raise_alarm` test in `test/test_plugin.py`, patching `informa.lib.utils.mailgun.send`: parameterise INFO and DEBUG effective levels and assert the emitted record uses the supplied alarm message and carries `exc_info` with the original traceback.
+- [x] 3.2 In `raise_alarm`, replace the DEBUG-only branch with `logger.error(msg, exc_info=ex)` whenever `ex` is given; keep the Mailgun send and DEBUG suppression in `mailgun.send` unchanged.
+- [x] 3.3 Confirm the test from 3.1 passes, run `{gate}` plus `make typecheck`, and commit the group.
 
 ## 4. Decision records and operator docs
 

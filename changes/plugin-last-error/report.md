@@ -5,7 +5,7 @@
 
 ## Where it stands
 
-propose ✓ · review-proposal Refine · implement 11/19 · review — · archive —
+propose ✓ · review-proposal Refine · implement 15/19 · review — · archive —
 
 ## Waiting on you
 

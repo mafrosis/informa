@@ -177,9 +177,9 @@ def run_coro_blocking(coro: Coroutine[Any, Any, T]) -> T:
 
 def raise_alarm(logger: logging.Logger | logging.LoggerAdapter, msg: str, ex: Exception | None = None):
     'Log an error and send an email'
-    if ex and logger.getEffectiveLevel() == logging.DEBUG:
-        # Equivalent to logger.exception(), with exc_info attached for the traceback
-        logger.error(ex, exc_info=ex)
+    if ex:
+        # Log the supplied message with the traceback attached at every level
+        logger.error(msg, exc_info=ex)
     else:
         logger.error(msg)
 

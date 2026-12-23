@@ -29,7 +29,7 @@ from informa.exceptions import (
 )
 from informa.lib import ConfigBase, PluginAdapter, StateBase
 from informa.lib.plugin import InformaPlugin, publish_plugin_run_to_mqtt
-from informa.lib.utils import capture_cli_output
+from informa.lib.utils import capture_cli_output, raise_alarm
 
 
 @pytest.fixture
@@ -893,6 +893,59 @@ class TestCachedProperties:
         from informa.lib import PluginAdapter
 
         assert isinstance(test_plugin.logger, PluginAdapter)
+
+
+class TestRaiseAlarmLogging:
+    '''raise_alarm logs the supplied message with the exception's traceback at any level
+
+    Fails without the exc_info contract: server logs carry only the alarm message at INFO,
+    so the traceback exists solely in the email body.
+    '''
+
+    @pytest.mark.parametrize('level', [logging.INFO, logging.DEBUG])
+    def test_logs_message_with_exc_info(self, level):
+        log = logging.getLogger('informa')
+        try:
+            raise RuntimeError('kaboom')
+        except RuntimeError as e:
+            exc = e
+
+        with (
+            patch('informa.lib.utils.mailgun.send') as mock_send,
+            patch.object(log, 'handle') as mock_handle,
+            patch.object(log, 'getEffectiveLevel', return_value=level),
+        ):
+            raise_alarm(log, 'Unhandled exception RuntimeError', exc)
+
+        # The emitted record uses the alarm message and carries the original traceback
+        records = [c.args[0] for c in mock_handle.call_args_list]
+        msgs = [r.getMessage() for r in records]
+        assert any('Unhandled exception RuntimeError' in m for m in msgs), f'message missing from {msgs}'
+        emitted = next(r for r in records if 'Unhandled exception RuntimeError' in r.getMessage())
+        assert emitted.exc_info is not None
+        assert emitted.exc_info[0] is RuntimeError
+        assert emitted.exc_info[1] is exc
+
+        mock_send.assert_called_once()
+
+    def test_no_exception_logs_plain_message(self):
+        '''Without an exception the record carries no exc_info and uses the message
+
+        Control: raise_alarm(logger, msg) keeps its plain-message contract.
+        '''
+        log = logging.getLogger('informa')
+
+        with (
+            patch('informa.lib.utils.mailgun.send') as mock_send,
+            patch.object(log, 'handle') as mock_handle,
+            patch.object(log, 'getEffectiveLevel', return_value=logging.INFO),
+        ):
+            raise_alarm(log, 'Something broke')
+
+        records = [c.args[0] for c in mock_handle.call_args_list]
+        assert any(r.getMessage() == 'Something broke' for r in records)
+        assert all(r.exc_info is None for r in records)
+        mock_send.assert_called_once()
 
 
 def make_command(name, callback):
