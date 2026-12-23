@@ -471,7 +471,8 @@ class TestParamikoRealSurface:
         # main stores the raw parsed line, newline included, per the existing parser
         assert state.completed == ['2026-12-20.mega\n']
 
-    def test_main_returns_zero_on_refused_connection(self, monkeypatch):
+    def test_main_returns_zero_on_refused_connection(self, monkeypatch, resolve_jorg):
+        # Fails without the refused-connection guard: replace NoValidConnectionsError with socket.timeout.
         from informa.plugins import megadl
 
         monkeypatch.setenv('MEGADLZ_DIR', '/mega')

@@ -1,15 +1,15 @@
 # python-313 — report
 
-**Last stage:** implement · **Next:** review · **State:** running
+**Last stage:** review · **Next:** archive · **State:** running
 **Updated:** 2026-12-23
 
 ## Where it stands
 
-propose ✓ · review-proposal ✓ · implement 24/24 ✓ · review — · archive —
+propose ✓ · review-proposal ✓ · implement 24/24 ✓ · review 1: Approved with fixes applied ✓ · archive —
 
-All five task groups implemented and committed. Production now runs `ghcr.io/mafrosis/informa:dev`
-on Python 3.13.18 with Chromium installed in-image; `kindle_gcal` is Disabled and its disabled-list
-config survives recreation.
+Review 1 closed one test-only DNS-isolation finding in place. The full gate and container build/smokes
+are green; no implementation tasks or review decisions remain. Production runs Python 3.13.18 with
+Chromium installed in-image, and `kindle_gcal` remains Disabled.
 
 ## Waiting on you
 
@@ -31,57 +31,21 @@ Nothing — the flow is running or done.
 - [implement] Bake the migrated `AppConfig` into the image via a committed helper container and recreate through compose — over `docker cp` into the created container, because the target directory does not exist in the image and `docker cp` cannot create intermediate parents; the file is verifiably present before `informa start` enables plugins
 - [implement] Record the production rollback point as image `ad67c56e8a59` (sha256:ad67c56e…19ccd8, Python 3.12.3; running container at migration time `b5aff8f53f3f`) — rollback by re-tagging that image and `docker compose up -d`; state and configuration formats are unchanged
 
-## Latest stage: implement
+## Latest stage: review
 
-## Implementation Complete
+## Review 1 Complete: python-313
 
-**Change:** python-313
-**Progress:** 24/24 tasks complete ✓
+**Verdict:** Approved with fixes applied
+**Findings:** 1 (Proposal: 0, Quality: 0, Security: 0, Tests: 1)
+**Fixed in this commit:** 1 (route A — test-only DNS isolation, mutation-proven, gate green)
+**Tasks written:** 0 (route B — none)
+**Awaiting your decision:** 0 (route C — none)
+**Review-derived:** 0 of 1 (against work no proposal asked for; user-observable: 0)
+**Deferred:** 0 (structural cleanups; neither fixed nor tasked)
+**Grounding:** gate green (275 tests, 26 mypy checks); coverage gaps unavailable and not declared for either scoped module; 0 added application guards, 1 pre-existing guard mutation-proven
+**Written:** review.md (Review 1) — 32 lines against design.md's 194
 
-### Completed This Session
-- [x] Group 1: Python 3.13 metadata (`requires-python = ">=3.13"`, 3.13 classifier) and docs (`README.md`, `AGENTS.md`)
-- [x] Group 2: pydantic 1.10.24 + arrow 1.4.0; suite green with `DeprecationWarning` as error (379 → 2 warnings, the two pre-existing mock `RuntimeWarning`s)
-- [x] Group 3: feedparser 6.0.14, paho-mqtt 2.2.0, playwright 1.66.1, slskd_api 0.2.4; `legacy-cgi` removed; real-surface tests added (`test/test_dependency_surfaces.py`)
-- [x] Group 4: rich 15.0.0, paramiko 5.1.0, uvicorn 0.58.0, polars 2.2.0 all kept with real-surface evidence; `pyarrow` removed; no `informa/` compatibility edits needed; no deferrals
-- [x] Group 5: Dockerfile on `python:3.13-slim-bookworm` both stages with `playwright install --with-deps chromium` (+ `libatomic1`); compose build arg removed; ADR `0017` written and set Accepted, `0012` amended; image built and smoke-tested; production container migrated with `AppConfig` preserved
-
-### Recommended Test Plan
-See `test_plan.md` (staged with the final commit). Key commands: `make test` (275 passed),
-`make typecheck`, `hatch run test:pytest -W error::DeprecationWarning test`, the
-real-dependency surface tests, and the container smokes documented there.
-
-### Review Recommendation
-
-**Review, scoped to `test/test_dependency_surfaces.py` and the Dockerfile**
-
-Conditions unmet: 1 of 4 — the new mechanism test (the fake MQTT broker and the paramiko SSH
-server are small concurrent-socket mechanisms with interleaving-sensitive behaviour; the paho
-tests needed a race fix during this session) and the production diff (Dockerfile + dependency
-set) are not otherwise provable by the author alone. The paho test race was found and fixed
-here, which is itself evidence a second reading pays.
-
-- Deviations recorded in `tasks.md`: `libatomic1` added to the runtime image (Playwright's node
-  driver needs it; `--with-deps` does not install it first), and `kindle_gcal` disabled
-  persistently before migration (production actually had it enabled and no `AppConfig` file).
-- Behaviours promised by the proposal are pinned by named tests (275 total); the container
-  smokes were run manually, not automated.
-- Provenance: this session implemented the proposal's *What Changes* — a round reviews
-  proposed work, which argues against skipping.
-
-| Signal | This session |
-|---|---|
-| Production lines changed | ~120 across pyproject.toml, Dockerfile, docs; tests +~500 |
-| New mechanism, interface or module boundary | none in `informa/`; test-side fake MQTT broker + paramiko SSH server |
-| Guards added, and mutation-proven red | 0 guards (compatibility edits: none); real-surface tests, not guards |
-| Behaviours promised, and pinned by a named test | all dependency surfaces and smokes named; container smokes manual |
-| Provenance of this session's work | proposal's What Changes |
-| Artifact volume | ~600 lines across the change's artifacts |
-
-**What would change this:** a finding that the fake broker/SSH-server tests are flaky under
-parallel execution, or that the Dockerfile's Chromium install misses a system dependency that
-only shows at runtime.
-
-All tasks complete. Next: review — scoped to `test/test_dependency_surfaces.py` and the Dockerfile.
+Next: archive.
 
 ## Log
 
@@ -90,3 +54,4 @@ All tasks complete. Next: review — scoped to `test/test_dependency_surfaces.py
 | 2026-12-23 | propose | 3 artifacts written, 5 groups, 22 tasks | (proposal commit) |
 | 2026-12-23 | review-proposal | Refine; 7 findings closed, 5 groups, 24 tasks | 1bd83e3 |
 | 2026-12-23 | implement | 24/24 tasks; 5 groups committed; gate green | 333ffbe, 99df6ef, fdcb737, fa92f84, (group 5) |
+| 2026-12-23 | review | Review 1: Approved with fixes applied; 1 test-only finding closed; gate green | (this commit) |
