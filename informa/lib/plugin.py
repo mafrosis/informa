@@ -346,10 +346,12 @@ class InformaPlugin:
         return cast('StateBase', state)
 
     def refresh_metadata(self):
-        'Read last_run and last_count from state into the plugin\'s fields'
+        'Read last_run, last_count, last_error and last_error_at from state into the plugin\'s fields'
         state = self.load_state()
         self.last_run = state.last_run
         self.last_count = state.last_count
+        self.last_error = state.last_error
+        self.last_error_at = state.last_error_at
 
     def write_state(self, state: StateBase):
         '''
@@ -389,29 +391,23 @@ class InformaPlugin:
 
     def setup_mqtt(self):
         'Publish an autodiscovery message for a HA sensor'
-        mqtt_publish.single(
-            f'homeassistant/sensor/informa/{self.name}_last_run/config',
-            json.dumps({
-                'name': f'Informa {self.name} Last Run',
-                'unique_id': f'informa.plugins.{self.name}.last_run',
-                'state_topic': f'informa/informa.plugins.{self.name}/last_run',
-                'device': {'identifiers': ['informa'], 'manufacturer': 'mafro'},
-            }),
-            hostname=os.environ.get('MQTT_HOST', 'trevor'),
-            retain=True,
-        )
-
-        mqtt_publish.single(
-            f'homeassistant/sensor/informa/{self.name}_last_count/config',
-            json.dumps({
-                'name': f'Informa {self.name} Last Count',
-                'unique_id': f'informa.plugins.{self.name}.last_count',
-                'state_topic': f'informa/informa.plugins.{self.name}/last_count',
-                'device': {'identifiers': ['informa'], 'manufacturer': 'mafro'},
-            }),
-            hostname=os.environ.get('MQTT_HOST', 'trevor'),
-            retain=True,
-        )
+        sensors = [
+            ('last_run', 'Last Run'),
+            ('last_count', 'Last Count'),
+            ('last_error', 'Last Error'),
+        ]
+        for key, label in sensors:
+            mqtt_publish.single(
+                f'homeassistant/sensor/informa/{self.name}_{key}/config',
+                json.dumps({
+                    'name': f'Informa {self.name} {label}',
+                    'unique_id': f'informa.plugins.{self.name}.{key}',
+                    'state_topic': f'informa/{self.name}/{key}',
+                    'device': {'identifiers': ['informa'], 'manufacturer': 'mafro'},
+                }),
+                hostname=os.environ.get('MQTT_HOST', 'trevor'),
+                retain=True,
+            )
 
     def execute(self, alarm: bool = True) -> ExecutionResult:
         '''
@@ -489,9 +485,13 @@ class InformaPlugin:
 
         The error metadata is applied to a freshly loaded copy of the last durable state, never
         to the mutated state object a failed main received, so partial plugin work is not
-        persisted. Persistence is skipped when the initial state load failed. An alarm-send
+        persisted. Persistence is skipped when the initial state load failed, and failure
+        telemetry is published only after that write succeeds. An alarm-send or telemetry
         failure is logged and swallowed so it cannot replace the original ExecutionResult.
         '''
+        published = False
+        durable: StateBase | None = None
+
         if state is not None:
             try:
                 durable = self.load_state()
@@ -504,8 +504,15 @@ class InformaPlugin:
                 # Assign the plugin's error metadata from the persisted state
                 self.last_error = durable.last_error
                 self.last_error_at = durable.last_error_at
+                published = True
             except Exception as e:  # noqa: BLE001
                 self.logger.error('Unable to record %s failure in state: %s', self.name, e)
+
+        if published and durable is not None and self.logger.getEffectiveLevel() != logging.DEBUG:
+            try:
+                publish_plugin_run_to_mqtt(self.name, durable)
+            except Exception as e:  # noqa: BLE001
+                self.logger.error('Failed to publish failure telemetry for %s: %s', self.name, e)
 
         if alarm:
             try:
@@ -518,6 +525,10 @@ class InformaPlugin:
         state = self.load_state()
         last_run = arrow.get(state.last_run).humanize() if state.last_run else 'Never'
         print(f'Last run: {last_run} (returned {state.last_count})')
+
+        if state.last_error:
+            last_error_at = arrow.get(state.last_error_at).humanize() if state.last_error_at else 'unknown time'
+            print(f'Last error: {state.last_error} ({last_error_at})')
 
     def run_now_impl(self):
         '''
@@ -560,11 +571,12 @@ class InformaPlugin:
 
 def publish_plugin_run_to_mqtt(plugin_name: str, state: StateBase):
     '''
-    Write plugin's output to MQTT topics, best-effort with bounded waits
+    Write plugin's output and failure record to MQTT topics, best-effort with bounded waits
 
     Args:
         plugin_name: Fully qualified plugin name
-        state: Plugin state with last_run and last_count set
+        state: Plugin state with last_count set; last_run may be None on a first-run failure,
+            and last_error is published as a cleared (empty) payload once recovered
     '''
     broker_host = os.environ.get('MQTT_HOST', 'trevor')
     client = mqtt.Client(CallbackAPIVersion.VERSION2)
@@ -575,9 +587,13 @@ def publish_plugin_run_to_mqtt(plugin_name: str, state: StateBase):
         client.loop_start()
         infos = [
             client.publish(
-                f'informa/{plugin_name}/last_run', cast('datetime.datetime', state.last_run).isoformat(), retain=True
+                f'informa/{plugin_name}/last_run',
+                state.last_run.isoformat() if state.last_run else None,
+                retain=True,
             ),
             client.publish(f'informa/{plugin_name}/last_count', state.last_count, retain=True),
+            # A None payload clears the broker's retained error after recovery
+            client.publish(f'informa/{plugin_name}/last_error', state.last_error, retain=True),
         ]
         for info in infos:
             info.wait_for_publish(timeout=5)

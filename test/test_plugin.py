@@ -28,7 +28,7 @@ from informa.exceptions import (
     StateJsonDecodeError,
 )
 from informa.lib import ConfigBase, PluginAdapter, StateBase
-from informa.lib.plugin import InformaPlugin
+from informa.lib.plugin import InformaPlugin, publish_plugin_run_to_mqtt
 from informa.lib.utils import capture_cli_output
 
 
@@ -450,13 +450,23 @@ class TestInvalidState:
         assert plugin.last_count is None
 
     def test_refresh_metadata_reads_state(self, test_plugin, temp_state_dir):
+        '''All four metadata fields are read from state into the plugin
+
+        Fails without the failure-record metadata refresh: last_error/last_error_at stay
+        None on the plugin even when recorded in state.
+        '''
         state_file = Path(temp_state_dir) / 'informa.plugins.test_plugin.json'
-        state_file.write_text('{"last_run": "2024-01-01T00:00:00+11:00", "last_count": 4}')
+        state_file.write_text(
+            '{"last_run": "2024-01-01T00:00:00+11:00", "last_count": 4,'
+            ' "last_error": "RuntimeError: kaboom", "last_error_at": "2024-01-02T03:04:05+11:00"}'
+        )
 
         test_plugin.refresh_metadata()
 
         assert test_plugin.last_count == 4
         assert test_plugin.last_run is not None
+        assert test_plugin.last_error == 'RuntimeError: kaboom'
+        assert test_plugin.last_error_at == datetime.datetime(2024, 1, 2, 3, 4, 5, tzinfo=ZoneInfo('Australia/Melbourne'))
 
     def test_refresh_metadata_raises_state_error(self, test_plugin, temp_state_dir):
         (Path(temp_state_dir) / 'informa.plugins.test_plugin.json').write_text('{bad')
@@ -519,6 +529,50 @@ class TestStateFailureModes:
 
         assert len(data) == 1
         assert data[0]['error_kind'] == 'state'
+        assert data[0]['last_error'] is None
+        assert data[0]['last_error_at'] is None
+
+    def test_plugin_list_load_error_rows_carry_null_error_fields(self, temp_state_dir):
+        '''A load-error row carries last_error/last_error_at, both null
+
+        Fails without the row shape: the key is missing from the load-error row.
+        '''
+        from informa.admin import plugin_list
+        from informa.main import Informa
+
+        app = Informa()
+        app.load_errors = {'informa.plugins.broken': 'ImportError: nope'}  # type: ignore[assignment]
+
+        with patch('informa.admin.app', app):
+            data = plugin_list()
+
+        row = next(r for r in data if r['name'] == 'informa.plugins.broken')
+        assert row['error_kind'] == 'load'
+        assert row['last_error'] is None
+        assert row['last_error_at'] is None
+
+    def test_plugin_list_ordinary_row_carries_recorded_error(self, test_plugin, temp_state_dir):
+        '''An ordinary row exposes the recorded failure from state
+
+        Fails without the row shape: the keys are missing from the ordinary row.
+        '''
+        from informa.admin import plugin_list
+        from informa.main import Informa
+
+        app = Informa()
+        app.plugins[test_plugin.module.__name__] = test_plugin
+        state_file = Path(temp_state_dir) / 'informa.plugins.test_plugin.json'
+        state_file.write_text(
+            '{"last_run": "2024-01-01T00:00:00+11:00", "last_count": 2,'
+            ' "last_error": "RuntimeError: kaboom", "last_error_at": "2024-01-02T03:04:05+11:00"}'
+        )
+
+        with patch('informa.admin.app', app):
+            data = plugin_list()
+
+        row = data[0]
+        assert row['last_error'] == 'RuntimeError: kaboom'
+        assert row['last_error_at'] == datetime.datetime(2024, 1, 2, 3, 4, 5, tzinfo=ZoneInfo('Australia/Melbourne'))
 
 
 class TestConcurrentExecution:
@@ -639,6 +693,11 @@ class TestMqttDurability:
         assert (Path(temp_state_dir) / 'informa.plugins.test_plugin.json').exists()
 
     def test_bounded_connect_and_publish(self, test_plugin, temp_state_dir):
+        '''Each of the three retained topics gets a bounded publish wait
+
+        Fails without a bounded third wait: the last_error publish can hang the task on a
+        black-holed broker.
+        '''
         def main_func(state: StateBase) -> int:
             return 1
 
@@ -655,7 +714,75 @@ class TestMqttDurability:
 
         assert mock_client.return_value.connect_timeout == 5
         waits = [c.kwargs['timeout'] for c in info.wait_for_publish.call_args_list]
-        assert waits == [5, 5]
+        assert waits == [5, 5, 5]
+
+    def test_publish_tolerates_null_run_metadata(self):
+        '''A first-run state with last_run=None publishes without an attribute error
+
+        Fails without the null-run tolerance: the helper calls None.isoformat() and raises.
+        '''
+        with patch('informa.lib.plugin.mqtt.Client') as mock_client:
+            mock_client.return_value.connect.return_value = 0
+            info = Mock()
+            info.is_published.return_value = True
+            mock_client.return_value.publish.return_value = info
+
+            publish_plugin_run_to_mqtt('informa.plugins.test_plugin', StateBase())
+
+        assert mock_client.return_value.publish.call_count == 3
+
+    def test_publishes_all_three_retained_topics(self):
+        '''The helper publishes last_run, last_count and last_error, all retained
+
+        Fails without the last_error topic: a recorded failure never reaches MQTT.
+        '''
+        state = StateBase(
+            last_run=datetime.datetime(2024, 1, 1, tzinfo=ZoneInfo('Australia/Melbourne')),
+            last_count=3,
+            last_error='RuntimeError: kaboom',
+        )
+
+        with patch('informa.lib.plugin.mqtt.Client') as mock_client:
+            mock_client.return_value.connect.return_value = 0
+            info = Mock()
+            info.is_published.return_value = True
+            mock_client.return_value.publish.return_value = info
+
+            publish_plugin_run_to_mqtt('informa.plugins.test_plugin', state)
+
+        calls = mock_client.return_value.publish.call_args_list
+        topics = [c.args[0] for c in calls]
+        payloads = [c.args[1] for c in calls]
+        assert topics == [
+            'informa/informa.plugins.test_plugin/last_run',
+            'informa/informa.plugins.test_plugin/last_count',
+            'informa/informa.plugins.test_plugin/last_error',
+        ]
+        assert all(c.kwargs['retain'] for c in calls)
+        assert payloads[2] == 'RuntimeError: kaboom'
+
+    def test_publishes_cleared_error_after_recovery(self):
+        '''A healthy state publishes a None last_error payload, clearing the retained error
+
+        Fails without the recovery payload: the broker keeps the last failure retained while
+        the plugin is healthy.
+        '''
+        state = StateBase(
+            last_run=datetime.datetime(2024, 1, 1, tzinfo=ZoneInfo('Australia/Melbourne')),
+            last_count=3,
+        )
+
+        with patch('informa.lib.plugin.mqtt.Client') as mock_client:
+            mock_client.return_value.connect.return_value = 0
+            info = Mock()
+            info.is_published.return_value = True
+            mock_client.return_value.publish.return_value = info
+
+            publish_plugin_run_to_mqtt('informa.plugins.test_plugin', state)
+
+        error_call = mock_client.return_value.publish.call_args_list[2]
+        assert error_call.args[0] == 'informa/informa.plugins.test_plugin/last_error'
+        assert error_call.args[1] is None
 
     def test_broker_host_from_env(self, test_plugin, temp_state_dir):
         def main_func(state: StateBase) -> int:
@@ -726,17 +853,28 @@ class TestMqttSetup:
 
     @patch('informa.lib.plugin.mqtt_publish.single')
     def test_setup_mqtt(self, mock_mqtt_publish, test_plugin):
-        '''Test MQTT autodiscovery setup'''
+        '''Test MQTT autodiscovery setup publishes three sensors with matching state topics
+
+        Fails without the third sensor: a retained last_error value has no Home Assistant
+        sensor to attach to.
+        '''
         test_plugin.setup_mqtt()
 
-        # Should publish two config messages (last_run and last_count)
-        assert mock_mqtt_publish.call_count == 2
+        # Should publish three config messages (last_run, last_count, last_error)
+        assert mock_mqtt_publish.call_count == 3
 
         # Check topics
         calls = mock_mqtt_publish.call_args_list
         topics = [call[0][0] for call in calls]
         assert any('last_run' in topic for topic in topics)
         assert any('last_count' in topic for topic in topics)
+        assert any(topic.endswith('last_error/config') for topic in topics)
+
+        error_cfg = next(c for c in calls if c[0][0].endswith('last_error/config'))
+        body = json.loads(error_cfg[0][1])
+        # self.name already carries the informa.plugins prefix, matching the existing sensors
+        assert body['state_topic'] == 'informa/informa.plugins.test_plugin/last_error'
+        assert body['unique_id'] == 'informa.plugins.informa.plugins.test_plugin.last_error'
 
 
 class TestCachedProperties:
@@ -1403,6 +1541,159 @@ class TestFailureRecord:
         assert state.last_error_at is None
         assert test_plugin.last_error is None
         assert test_plugin.last_error_at is None
+
+
+class TestLastRunOutput:
+    '''last-run prints the recorded failure, and nothing about it when there is none
+
+    Fails without the last_run_impl change: a recorded failure is invisible in last-run
+    output, or the line appears on healthy state.
+    '''
+
+    def test_prints_recorded_error(self, test_plugin, temp_state_dir, capsys):
+        state_file = Path(temp_state_dir) / 'informa.plugins.test_plugin.json'
+        state_file.write_text(
+            '{"last_run": "2024-01-01T00:00:00+11:00", "last_count": 2,'
+            ' "last_error": "RuntimeError: kaboom", "last_error_at": "2024-01-02T03:04:05+11:00"}'
+        )
+
+        test_plugin.last_run_impl()
+
+        out = capsys.readouterr().out
+        assert 'Last error: RuntimeError: kaboom' in out
+        assert '(' in out.split('Last error:')[1]
+
+    def test_omits_error_when_unset(self, test_plugin, temp_state_dir, capsys):
+        state_file = Path(temp_state_dir) / 'informa.plugins.test_plugin.json'
+        state_file.write_text('{"last_run": "2024-01-01T00:00:00+11:00", "last_count": 2}')
+
+        test_plugin.last_run_impl()
+
+        assert 'Last error' not in capsys.readouterr().out
+
+
+class TestFailureTelemetry:
+    '''The failure record is published through the existing MQTT helper, best-effort
+
+    Fails without the failure publication: a failing plugin keeps its last MQTT error
+    retained forever, or telemetry failure replaces the run's original error.
+    '''
+
+    def test_failure_publish_follows_failure_write(self, test_plugin, temp_state_dir):
+        '''Failure telemetry is published only after the failure-state write succeeds
+
+        Fails without the ordering guard: publication precedes (or replaces) the durable
+        failure write, losing the record on a broker failure.
+        '''
+        order = []
+
+        def main_func(state: StateBase) -> int:
+            raise RuntimeError('kaboom')
+
+        test_plugin.logger = Mock()
+        test_plugin.logger.getEffectiveLevel.return_value = logging.INFO
+
+        with (
+            patch.object(test_plugin, 'main_func', main_func),
+            patch.object(test_plugin, 'config_cls', None),
+            patch.object(test_plugin, 'write_state', side_effect=lambda s: order.append('state')),
+            patch('informa.lib.plugin.publish_plugin_run_to_mqtt', side_effect=lambda n, s: order.append('mqtt')),
+        ):
+            result = test_plugin.execute()
+
+        assert order == ['state', 'mqtt']
+        assert isinstance(result.error, RuntimeError)
+
+    def test_first_run_failure_reaches_helper(self, test_plugin, temp_state_dir):
+        '''A failure on the plugin's first run reaches the MQTT helper
+
+        Fails without null-run tolerance in the helper: the first-run failure dereferences
+        state.last_run=None instead of publishing.
+        '''
+        def main_func(state: StateBase) -> int:
+            raise RuntimeError('kaboom')
+
+        test_plugin.logger = Mock()
+        test_plugin.logger.getEffectiveLevel.return_value = logging.INFO
+
+        with (
+            patch.object(test_plugin, 'main_func', main_func),
+            patch.object(test_plugin, 'config_cls', None),
+            patch('informa.lib.plugin.publish_plugin_run_to_mqtt') as mock_publish,
+        ):
+            test_plugin.execute()
+
+        mock_publish.assert_called_once()
+        assert mock_publish.call_args.args[1].last_error == 'RuntimeError: kaboom'
+        assert mock_publish.call_args.args[1].last_run is None
+
+    def test_failure_publication_suppressed_at_debug(self, test_plugin, temp_state_dir):
+        '''Failure publication uses the same DEBUG suppression as success publication
+
+        Fails without the DEBUG gate: failure telemetry is published while the process is
+        debugging, diverging from the success path.
+        '''
+        def main_func(state: StateBase) -> int:
+            raise RuntimeError('kaboom')
+
+        test_plugin.logger = Mock()
+        test_plugin.logger.getEffectiveLevel.return_value = logging.DEBUG
+
+        with (
+            patch.object(test_plugin, 'main_func', main_func),
+            patch.object(test_plugin, 'config_cls', None),
+            patch('informa.lib.plugin.publish_plugin_run_to_mqtt') as mock_publish,
+        ):
+            test_plugin.execute()
+
+        mock_publish.assert_not_called()
+
+    def test_recovery_publishes_cleared_error(self, test_plugin, temp_state_dir):
+        '''A successful run after a failure publishes state whose error is cleared
+
+        Fails without publishing on the success path with cleared fields: the broker keeps
+        the retained error while the plugin is healthy.
+        '''
+        TestFailureRecord.run_failing(test_plugin, RuntimeError('kaboom'))
+
+        def main_func(state: StateBase) -> int:
+            return 1
+
+        test_plugin.logger = Mock()
+        test_plugin.logger.getEffectiveLevel.return_value = logging.INFO
+
+        with (
+            patch.object(test_plugin, 'main_func', main_func),
+            patch.object(test_plugin, 'config_cls', None),
+            patch('informa.lib.plugin.publish_plugin_run_to_mqtt') as mock_publish,
+        ):
+            test_plugin.execute()
+
+        mock_publish.assert_called_once()
+        assert mock_publish.call_args.args[1].last_error is None
+
+    def test_failure_telemetry_exception_contained(self, test_plugin, temp_state_dir):
+        '''A telemetry exception on the failure path is logged without replacing result.error
+
+        Fails without the containment guard: the telemetry failure escapes execute or
+        becomes result.error, hiding the original run failure.
+        '''
+        def main_func(state: StateBase) -> int:
+            raise RuntimeError('kaboom')
+
+        test_plugin.logger = Mock()
+        test_plugin.logger.getEffectiveLevel.return_value = logging.INFO
+
+        with (
+            patch.object(test_plugin, 'main_func', main_func),
+            patch.object(test_plugin, 'config_cls', None),
+            patch('informa.lib.plugin.publish_plugin_run_to_mqtt', side_effect=Exception('broker exploded')),
+        ):
+            result = test_plugin.execute()
+
+        assert isinstance(result.error, RuntimeError)
+        logged = [str(c) for c in test_plugin.logger.error.call_args_list]
+        assert any('broker exploded' in c for c in logged), f'telemetry failure not logged in {logged}'
 
 
 class TestFailureRecordIsolation:

@@ -229,11 +229,14 @@ def list_plugins(opts: CliOpts):
             status = 'Load error' if plugin.get('error_kind') == 'load' else 'Invalid state'
             table_data.append((plugin['name'], 'n/a', 'n/a', status, plugin['error']))
         else:
+            status = 'Enabled' if plugin['enabled'] else 'Disabled'
+            if plugin.get('last_error'):
+                status = f'{status} (last run failed)'
             table_data.append((
                 plugin['name'],
                 arrow.get(plugin['last_run']).humanize() if plugin['last_run'] else 'Never',
                 plugin['last_count'] if plugin['last_count'] is not None else 'n/a',
-                'Enabled' if plugin['enabled'] else 'Disabled',
+                status,
                 '\n'.join(plugin.get('tasks') or []),
             ))
 

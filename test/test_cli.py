@@ -521,3 +521,50 @@ class TestClientContract:
         assert result.exit_code == 0
         assert 'Load error' in result.output
         assert 'ImportError: nope' in result.output
+
+    @patch('informa.cli.requests.get')
+    def test_admin_list_marks_failed_last_run(self, mock_get, runner):
+        '''An ordinary row with last_error shows the failed status without a new column
+
+        Fails without the status rendering: a failing plugin still reads Enabled, so admin
+        list cannot show the failure the proposal requires.
+        '''
+        failed = admin_list_response() | {'last_error': 'RuntimeError: kaboom'}
+        mock_get.return_value = Mock(status_code=200)
+        mock_get.return_value.json.return_value = [failed]
+
+        result = runner.invoke(cli, ['admin', 'list'])
+
+        assert result.exit_code == 0
+        # pretty.table wraps long cells around border pipes, so normalise both
+        flattened = ' '.join(result.output.replace('│', ' ').split())
+        assert 'Enabled (last run failed)' in flattened
+
+    @patch('informa.cli.requests.get')
+    def test_admin_list_disabled_failed_row(self, mock_get, runner):
+        '''A disabled plugin with a recorded failure reads Disabled (last run failed)
+
+        Fails without the disabled variant: the enablement prefix is lost on failed rows.
+        '''
+        failed = admin_list_response() | {'enabled': False, 'last_error': 'RuntimeError: kaboom'}
+        mock_get.return_value = Mock(status_code=200)
+        mock_get.return_value.json.return_value = [failed]
+
+        result = runner.invoke(cli, ['admin', 'list'])
+
+        assert 'Disabled (last run failed)' in ' '.join(result.output.replace('│', ' ').split())
+
+    @patch('informa.cli.requests.get')
+    def test_admin_list_healthy_row_status_unchanged(self, mock_get, runner):
+        '''A healthy row keeps its existing Enabled status
+
+        Fails against the control contract: the suffix appears on rows with no failure.
+        '''
+        healthy = admin_list_response() | {'last_run': '2024-01-01T00:00:00+11:00', 'last_count': 5}
+        mock_get.return_value = Mock(status_code=200)
+        mock_get.return_value.json.return_value = [healthy]
+
+        result = runner.invoke(cli, ['admin', 'list'])
+
+        assert result.exit_code == 0
+        assert 'Enabled (last run failed)' not in result.output
