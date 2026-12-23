@@ -73,3 +73,10 @@
 - [x] 5.2 Set `0018` to `Accepted`, update its row in `docs/decisions/README.md`, and re-check the
   record-coverage list in this change's design against every standing record
 - [x] 5.3 Run `{gate}` including `make typecheck`, and commit this group
+
+## Review 1 Findings
+
+Blocking: R1.2. Should-fix: R1.1.
+
+- [ ] R1.1 Keep every overlapping logger capture's requested level effective until its own exit, with differing-level regression tests in both exit orders
+- [ ] R1.2 Preserve uncaptured-thread writes through a routing-stream reference held across the last capture exit, with a synchronised regression test

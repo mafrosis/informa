@@ -1,11 +1,11 @@
 # threaded-task-safety — report
 
-**Last stage:** implement · **Next:** review · **State:** running
+**Last stage:** review · **Next:** implement · **State:** running
 **Updated:** 2026-12-23
 
 ## Where it stands
 
-propose ✓ · review-proposal Refine ✓ · implement 19/19 ✓ · review — · archive —
+propose ✓ · review-proposal Refine ✓ · implement 19/19 ✓ · review 1: Changes required · archive —
 
 ## Waiting on you
 
@@ -29,42 +29,21 @@ Nothing — the flow is running.
 - [implement] `dans.validate`/`slsk.verify_completed` choose guard vs `contextlib.nullcontext()` from the flag at command entry — over branching inside the body, so a mutating command acquires before its first load as the design requires
 - [implement] Record `0018` moved to `Accepted` at apply end, and the design's record-coverage list re-checked against all standing records — `0017` names no symbol the design uses; `0007`'s `CA_CERT` sentence describes the CLI client's `requests.post`, which is unchanged; `0011`'s CA mount stands
 
-## Implementation Complete: threaded-task-safety
+## Review 1 Complete: threaded-task-safety
 
-**Change:** threaded-task-safety
-**Progress:** 19/19 tasks complete ✓
+Pre-existing unrelated `docker-compose.yml` and `slsk_migrate.py` changes remain untouched and uncommitted.
 
-### Completed This Session
-- [x] 1.1–1.6 TLS verification scoped to `slsk.get_client`'s own `SlskdClient`; `slskd_ca_context` and its decorators deleted; record `0018` written (`Proposed`) and `0010` amended
-- [x] 2.1–2.4 `InformaPlugin.execution_guard` (non-blocking, raises `PluginAlreadyRunning`) used by `execute` and all seven listed direct state-writers; `f1torrents.add_torrents` keeps the blocking lock (regression-pinned)
-- [x] 3.1–3.3 `capture_cli_output` in `informa/lib/utils.py` — thread-routed writes, lock only at install/teardown, buffer readable after exit; `cli_handler` uses it; endpoint still synchronous
-- [x] 4.1–4.3 `capture_plugin_logs` — per-thread handler filter, reference-counted exact level restore (including `NOTSET`) in both exit orders and after exceptions
-- [x] 5.1–5.3 README operator notes (busy-plugin 409 behaviour, `CA_CERT` scoping); `0018` → `Accepted`; record coverage re-checked
+**Verdict:** Changes required
+**Findings:** 3 (Proposal: 2, Quality: 0, Security: 0, Tests: 1)
+**Fixed in this commit:** 1 (route A — five additive stdout/local-dispatch tests, gate green)
+**Tasks written:** 2 (route B — R1.1 overlapping logger levels; R1.2 retained-router output loss)
+**Awaiting your decision:** 0 (route C — none)
+**Review-derived:** 0 of 3 (user-observable: 0)
+**Deferred:** 0 (structural cleanups; neither fixed nor tasked)
+**Grounding:** gate green (`make lint`, `make check`, 313 tests, mypy over 25 source files); coverage commands not declared; 14 added guards mutated
+**Written:** review.md (Review 1) — 40 lines against design.md's 137
 
-### Recommended Test Plan
-- `make test`, then the narrower touched-surface run and `make typecheck` — see `test_plan.md`
-- Manual: issue `slsk rename-user` while a scheduled `slsk` run is in flight → expect 409; dry-run and read-only commands proceed; concurrent CLI commands each capture their own output
-
-### Review Recommendation
-
-**Review, scoped to the surface the new machinery lives on: `InformaPlugin.execution_guard`, `capture_cli_output`/`_ThreadRoutingStream` and `capture_plugin_logs` concurrency (`informa/lib/plugin.py`, `informa/lib/utils.py`), plus the four new concurrency test classes.**
-
-Conditions unmet: 1 of 4 — the production diff is small and every guard added is mutation-proven red, but not every clause of the new behaviour is pinned by a named test per clause: the stdout routing's lock-free write path has concurrent-handler tests, yet the nested-capture (same thread twice) and `--local` dispatch paths of `capture_cli_output` are untested, and `sys.stdout` restoration when a sibling capture is still active mid-flight is asserted only indirectly.
-
-| Signal | This session |
-|---|---|
-| Production lines changed | ~90 (net of deletions in `slsk.py`; plus ~120 new lines in `utils.py`/`plugin.py`) |
-| New mechanism, interface or module boundary | yes — `InformaPlugin.execution_guard`, `capture_cli_output`/`_ThreadRoutingStream`, thread-filtered `capture_plugin_logs` |
-| Guards added, and mutation-proven red | 3 of 3 (guard, thread routing, log filter/level restore — each seen red under mutation, restored) |
-| Behaviours promised, and pinned by a named test | 4 of 4 classes of behaviour, clause-level gaps noted above |
-| Provenance of this session's work | proposal's What Changes (no RN.X tasks) |
-| Artifact volume | ~140 lines across the change's artifacts |
-
-**What would change this:** a finding that the routing stream mishandles a real CLI command (e.g. `rich` output or an fd-1 writer), or a concurrency defect in the level bookkeeping — either would justify a full round instead of the scoped one.
-
-All tasks complete. Next: review — scoped to the surface named above.
-
-**Checks:** every group ran `{gate}` (`make lint`, `make check`, `make test`, `make typecheck`) before its commit; final suite 308 passed, mypy clean over 25 files.
+Next: implement R1.1 and R1.2, then review their fixes.
 
 ## Log
 
@@ -73,3 +52,4 @@ All tasks complete. Next: review — scoped to the surface named above.
 | 2026-12-23 | propose | artifacts written, 19/19 tasks open | |
 | 2026-12-23 | review-proposal | Refine; 8 findings corrected, 19/19 tasks open | |
 | 2026-12-23 | implement | 19/19 tasks complete; gate green each group | 38c0c29, 0642780, 78e50e5, aee053e, +1 (this commit) |
+| 2026-12-23 | review | Review 1 Changes required; R1.3 fixed, R1.1–R1.2 open | this commit |

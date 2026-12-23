@@ -828,6 +828,29 @@ class TestLocalDispatchParity:
         with pytest.raises(click.ClickException, match='Path not found'):
             wrapped.callback()
 
+    def test_local_output_bypasses_http_capture(self, test_plugin, capsys):
+        '''Local callbacks write directly to the terminal, not the HTTP response capture
+
+        Fails without the local-dispatch bypass: replacing `if self.local` with `if False`
+        sends this command into the mocked HTTP path instead of producing terminal output.
+        '''
+
+        @click.command('speak')
+        def speak(plugin):
+            click.echo('local-output')
+
+        speak.inner_callback = speak.callback
+        wrapped = test_plugin.wrap_cli(speak)
+        test_plugin.local = True
+
+        with patch('informa.lib.plugin.capture_cli_output') as capture:
+            with patch('informa.lib.plugin.requests.post') as mock_post:
+                wrapped.callback()
+
+        capture.assert_not_called()
+        mock_post.assert_not_called()
+        assert capsys.readouterr().out == 'local-output\n'
+
 
 class TestCliHandler:
     '''InformaPlugin.cli_handler maps command failures to HTTP status codes with output preserved
@@ -912,6 +935,16 @@ class TestCliHandler:
         body = json.loads(result.body)
         assert body['output'] == 'before boom\n'
         assert body['detail'] == 'kaboom'
+
+
+class _FlushTrackingStream(io.StringIO):
+    def __init__(self):
+        super().__init__()
+        self.flush_count = 0
+
+    def flush(self):
+        self.flush_count += 1
+        super().flush()
 
 
 class TestCliOutputIsolation:
@@ -1023,6 +1056,109 @@ class TestCliOutputIsolation:
                 raise ValueError('boom')
 
         assert sys.stdout is original
+
+    def test_nested_captures_use_innermost_buffer_then_restore_outer(self, test_plugin):
+        '''Nested captures route to the innermost buffer, then resume the outer capture
+
+        Fails without innermost routing or buffer cleanup: replacing `buffers[-1]` with
+        `buffers[0]`, or skipping `buffers.remove(buf)`, misroutes nested output.
+        '''
+        original = sys.stdout
+
+        with capture_cli_output() as outer:
+            print('outer-before')
+            with capture_cli_output() as inner:
+                print('inner')
+            print('outer-after')
+
+        assert sys.stdout is original
+        assert outer.getvalue() == 'outer-before\nouter-after\n'
+        assert inner.getvalue() == 'inner\n'
+
+    def test_first_exit_leaves_router_installed_for_sibling(self, test_plugin):
+        '''One capture exiting does not restore stdout while its sibling is active
+
+        Fails without the last-active restoration guard: restoring whenever
+        `_stdout_base is not None` makes the mid-flight assertion fail.
+        '''
+        original = sys.stdout
+        sibling_started = threading.Event()
+        release_sibling = threading.Event()
+        sibling_output = {}
+
+        def sibling():
+            with capture_cli_output() as buf:
+                print('sibling')
+                sibling_started.set()
+                assert release_sibling.wait(5)
+            sibling_output['text'] = buf.getvalue()
+
+        thread = threading.Thread(target=sibling)
+        try:
+            thread.start()
+            assert sibling_started.wait(5)
+            with capture_cli_output() as first:
+                print('first')
+
+            assert sys.stdout is not original
+            assert first.getvalue() == 'first\n'
+        finally:
+            release_sibling.set()
+            thread.join(5)
+
+        assert not thread.is_alive()
+        assert sys.stdout is original
+        assert sibling_output['text'] == 'sibling\n'
+
+    def test_print_flush_reaches_innermost_buffer(self, test_plugin):
+        '''A capturing thread's explicit flush reaches its own buffer
+
+        Fails without the captured-flush guard: replacing `if buffers` with `if False`
+        in `_ThreadRoutingStream.flush` leaves `flush_count` at zero.
+        '''
+        original = sys.stdout
+        stream = _FlushTrackingStream()
+
+        with patch('informa.lib.utils.io.StringIO', return_value=stream):
+            with capture_cli_output() as buf:
+                print('captured', flush=True)
+
+        assert sys.stdout is original
+        assert buf is stream
+        assert stream.flush_count == 1
+        assert stream.getvalue() == 'captured\n'
+
+    def test_uncaptured_thread_flush_reaches_saved_stream(self, test_plugin):
+        '''An uncaptured thread flushes the saved stream while a capture is active
+
+        Fails without the uncaptured-flush guard: replacing the base-stream `elif`
+        condition with `elif False` leaves the saved stream's `flush_count` at zero.
+        '''
+        original = sys.stdout
+        base = _FlushTrackingStream()
+        capture_started = threading.Event()
+        flush_done = threading.Event()
+
+        def uncaptured():
+            assert capture_started.wait(5)
+            sys.stdout.write('outside')
+            sys.stdout.flush()
+            flush_done.set()
+
+        sys.stdout = base
+        thread = threading.Thread(target=uncaptured)
+        try:
+            thread.start()
+            with capture_cli_output():
+                capture_started.set()
+                assert flush_done.wait(5)
+        finally:
+            thread.join(5)
+            sys.stdout = original
+
+        assert not thread.is_alive()
+        assert base.flush_count == 1
+        assert base.getvalue() == 'outside'
 
     def test_generated_endpoint_remains_synchronous(self, test_plugin):
         handler = test_plugin.cli_handler(make_command('x', lambda plugin: None))
