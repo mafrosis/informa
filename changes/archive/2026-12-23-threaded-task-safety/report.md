@@ -1,18 +1,15 @@
 # threaded-task-safety — report
 
-**Last stage:** review · **Next:** archive · **State:** running
+**Last stage:** archive · **Next:** done · **State:** done
 **Updated:** 2026-12-23
 
 ## Where it stands
 
-propose ✓ · review-proposal Refine ✓ · implement 21/21 ✓ · review 1: Changes required → fixes applied ✓ · review 2: Approved ✓ · archive —
-
-Review 2 confirmed R1.1 and R1.2 fixed and R1.3's pins effective. The targeted check and full
-gate are green; no findings remain.
+propose ✓ · review-proposal Refine ✓ · implement 21/21 ✓ · review 1: Changes required → fixes applied ✓ · review 2: Approved ✓ · archive ✓ — archived to `changes/archive/2026-12-23-threaded-task-safety/`
 
 ## Waiting on you
 
-Nothing — the flow is running.
+Nothing — the change is archived.
 
 ## Decisions and trade-offs
 
@@ -34,6 +31,16 @@ Nothing — the flow is running.
 - [implement R1.1] Overlapping captures set the logger to the most verbose of the active captures' levels (`min` of the tracked levels), recomputed on every exit — over per-entrant overwrite with count-only restore, which left the last entrant's level in place and suppressed the more verbose capture's records; still inside record `0018`'s contract (exact original level restored on the last exit, in `finally`, either order, exceptional exits)
 - [implement R1.2] The last capture exit restores `sys.stdout` but keeps `_stdout_base` referenced — over clearing it, which made a router reference retained across that exit drop its writes (`return len(s)`); the next capture entry re-saves the base, so no stale reference survives into a new capture. Still inside record `0018`'s contract (every non-capturing thread's write reaches the saved underlying stream)
 
+## Archive Complete
+
+**Change:** threaded-task-safety
+**Archived to:** changes/archive/2026-12-23-threaded-task-safety/
+**Tasks:** 21/21
+**Review:** review.md present (round 2, Approved)
+**Decisions:** `0018` written (accepted); `0010` amended (`REQUESTS_CA_BUNDLE` sentence), amendment block and index row verified
+
+Notes: `{invariants}` is not declared in `PROJECT.md`, so the invariant-index check was not run and the index rows were not checked mechanically.
+
 ## Review 2 Complete: threaded-task-safety
 
 **Verdict:** Approved
@@ -46,8 +53,6 @@ Nothing — the flow is running.
 **Grounding:** gate passed; coverage gaps per module not declared; guards mutated 9
 **Written:** review.md (Review 2) — 27 lines against design.md's 137
 
-Next: archive.
-
 ## Log
 
 | Date | Stage | Outcome | Commit |
@@ -57,4 +62,5 @@ Next: archive.
 | 2026-12-23 | implement | 19/19 tasks complete; gate green each group | 38c0c29, 0642780, 78e50e5, aee053e, 204dffb |
 | 2026-12-23 | review | Review 1 Changes required; R1.3 fixed, R1.1–R1.2 open | 8f52caa |
 | 2026-12-23 | implement | R1.1–R1.2 fixed, 21/21 complete; gate green; coverage checks not declared in PROJECT.md | 967f07c |
-| 2026-12-23 | review | Review 2 Approved; targeted check, nine mutations and full gate green; no findings | (this commit) |
+| 2026-12-23 | review | Review 2 Approved; targeted check, nine mutations and full gate green; no findings | 70ba778 |
+| 2026-12-23 | archive | moved to changes/archive/2026-12-23-threaded-task-safety/; 21/21 verified; `0018` accepted, `0010` amendment verified; `{invariants}` not declared | (this commit) |
