@@ -1,22 +1,25 @@
 # plugin-last-error — report
 
-**Last stage:** review · **Next:** archive · **State:** running
+**Last stage:** archive · **Next:** done · **State:** done
 **Updated:** 2026-12-24
 
 ## Where it stands
 
-propose ✓ · review-proposal Refine · implement 19/19 ✓ · review 1 Approved with fixes applied ✓ · archive —
-
-Review 1 closed two test-only verification gaps in the failure/MQTT surface: failed failure-state
-writes now have a no-publication mutation test, and failure-telemetry tests no longer invoke the
-real alarm sender. No production or planning artifact changed and no `RN.X` tasks remain. The full
-gate is green in a temporary worktree containing only HEAD and the review fixes (356 tests and 26
-mypy tests). The main checkout's unrelated pre-existing `Makefile`, `docker-compose.yml`,
-`informa/lib/pretty.py`, and `slsk_migrate.py` changes were left untouched.
+propose ✓ · review-proposal Refine · implement 19/19 ✓ · review 1 Approved with fixes applied ✓ · archive ✓ (changes/archive/2026-12-24-plugin-last-error/)
 
 ## Waiting on you
 
-Nothing — the flow is running. Next: archive.
+Nothing — the change is archived.
+
+## Archive Complete
+
+**Change:** plugin-last-error
+**Archived to:** changes/archive/2026-12-24-plugin-last-error/
+**Tasks:** 19/19
+**Review:** review.md present (Review 1 — Approved with fixes applied)
+**Decisions:** record `0019` written with its index row during implement; `0005` and `0008` amended with backlinks and index rows
+
+{invariants} is not declared in PROJECT.md, so no invariant index was checked mechanically. The ADR re-check at archive found no record owed: the durable failure-record policy already lives in `0019`, both amended records are marked, and `design.md` explicitly lists every other standing record naming a touched symbol as checked and not owed.
 
 ## Decisions and trade-offs
 
@@ -50,8 +53,6 @@ Nothing — the flow is running. Next: archive.
 **Grounding:** isolated gate green; per-module coverage gaps unavailable (commands undeclared); 17 scoped guards individually mutated, with follow-up red proofs for both fixes
 **Written:** review.md (Review 1) — 55 lines against design.md's 161
 
-Next: archive.
-
 ## Log
 
 | Date | Stage | Outcome | Commit |
@@ -59,4 +60,5 @@ Next: archive.
 | 2026-12-24 | propose | 16 tasks across 4 groups | 3e73bd6 |
 | 2026-12-24 | review-proposal | Refine; 10 findings corrected; 19 tasks across 4 groups; isolated gate green | 49dfd0f |
 | 2026-12-24 | implement | 19/19 tasks; 4 group commits; isolated gate green each group; record 0019 + 0005/0008 amendments | 3c07140 |
-| 2026-12-24 | review | Review 1 Approved with fixes applied; 2 test-only findings closed; no RN.X tasks; isolated gate green | (this commit) |
+| 2026-12-24 | review | Review 1 Approved with fixes applied; 2 test-only findings closed; no RN.X tasks; isolated gate green | 7fa25a3 |
+| 2026-12-24 | archive | moved to changes/archive/2026-12-24-plugin-last-error/; 19/19 verified; no records owed | (this commit) |
