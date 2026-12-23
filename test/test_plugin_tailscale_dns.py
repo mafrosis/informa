@@ -7,6 +7,7 @@ import pytest
 import requests
 
 import informa.plugins.tailscale_dns as tailscale_dns
+from informa.exceptions import AppError
 from informa.lib.plugin import InformaPlugin
 from informa.plugins.tailscale_dns import Device, State, TailscaleApiError, TailscaleAuthError, main
 
@@ -32,6 +33,7 @@ TRANSIENT_FAILURES = [
     pytest.param({'side_effect': requests.ConnectionError}, id='connection-error'),
     pytest.param({'side_effect': requests.Timeout}, id='timeout'),
     pytest.param({'return_value': response(429)}, id='rate-limited'),
+    pytest.param({'return_value': response(500)}, id='internal-server-error'),
     pytest.param({'return_value': response(503)}, id='server-error'),
 ]
 
@@ -64,24 +66,30 @@ def test_fetch_devices_exchanges_client_credentials(mock_post, mock_get):
     token is sent as a bearer header, and linux devices with an IPv4 address are returned
 
     Fails without the OAuth exchange: no token request is made and the static API key header is sent.
+    Fails without the token-request timeout: removing timeout=10 leaves the timeout assertion red.
     '''
     assert tailscale_dns.fetch_tailscale_devices() == [Device('trevor', '100.64.0.1')]
     assert mock_post.call_args.args[0] == f'{tailscale_dns.TAILSCALE_API}/oauth/token'
     assert mock_post.call_args.kwargs['data'] == {'client_id': 'id', 'client_secret': 'secret'}
+    assert mock_post.call_args.kwargs['timeout'] == 10
     assert mock_get.call_args.args[0] == f'{tailscale_dns.TAILSCALE_API}/tailnet/mafro.net/devices'
     assert mock_get.call_args.kwargs['headers'] == {'Authorization': 'Bearer short-lived'}
 
 
 @pytest.mark.parametrize('creds', [{}, {'TAILSCALE_OAUTH_CLIENT_ID': 'id'}, {'TAILSCALE_OAUTH_CLIENT_SECRET': 'secret'}])
+@patch('requests.post', return_value=response(400))
 @patch.dict('os.environ', clear=True)
-def test_main_raises_when_credentials_missing(creds):
+def test_main_raises_when_credentials_missing(mock_post, creds):
     '''
     Ensure missing credentials fail the run, rather than reporting zero updates
 
-    Fails without the missing-credential guard: main returns 0 and state advances without an alarm.
+    Fails without the missing-credential guard: removing it attempts the mocked token exchange,
+    so the no-request assertion fails instead of passing through a live HTTP authentication error.
     '''
     with patch.dict('os.environ', creds), pytest.raises(TailscaleAuthError):
         main(State())
+
+    mock_post.assert_not_called()
 
 
 @pytest.mark.parametrize('status', [400, 401, 403])
@@ -172,6 +180,7 @@ def test_main_tolerates_transient_token_failure(mock_alarm, failure):
     Ensure a token-endpoint outage is left to the next scheduled run without an alarm
 
     Fails without the transient path: an outage raises or alarms instead of returning 0.
+    Fails without the 5xx boundary: making check_auth's 500 bound inclusive raises TailscaleApiError.
     '''
     with patch('requests.post', **failure):
         assert main(State()) == 0
@@ -187,11 +196,23 @@ def test_main_tolerates_transient_device_list_failure(mock_alarm, failure):
     Ensure a device-list outage is left to the next scheduled run without an alarm
 
     Fails without the transient path: an outage raises or alarms instead of returning 0.
+    Fails without the 5xx boundary: making check_auth's 500 bound inclusive raises TailscaleApiError.
     '''
     with patch('requests.post', return_value=TOKEN), patch('requests.get', **failure):
         assert main(State()) == 0
 
     mock_alarm.assert_not_called()
+
+
+def test_permanent_errors_follow_framework_contract():
+    '''
+    Ensure permanent Tailscale failures use the framework and plugin error hierarchy
+
+    Fails without the error bases: removing AppError from TailscaleApiError or
+    TailscaleApiError from TailscaleAuthError leaves the corresponding assertion red.
+    '''
+    assert issubclass(TailscaleApiError, AppError)
+    assert issubclass(TailscaleAuthError, TailscaleApiError)
 
 
 @pytest.mark.parametrize('status, body, expected_error', [
