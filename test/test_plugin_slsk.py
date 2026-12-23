@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import click
+import polars as pl
 import pytest
 from zoneinfo import ZoneInfo
 
@@ -161,3 +162,46 @@ class TestFetchUserFileListing:
         assert df is not None and not df.is_empty()
         assert (cache_dir / 'u.feather').exists()
         assert not (tmp_path / 'u.feather').exists()
+
+
+class TestPolarsRealSurface:
+    '''slsk.py drives the real polars IPC round trip and display-configuration call sites
+
+    Fails without polars' IPC and display contract: the cached feather round trip loses
+    data, or the view_files Config settings no longer render the cached DataFrame.
+    '''
+
+    def test_fetch_then_cached_ipc_round_trip(self, tmp_path, monkeypatch):
+        cache_dir = tmp_path / 'cache'
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv('SLSKD_API_KEY', 'x')
+        browse_result = {'directories': [{'name': 'C:/music/Artist - Album (2025)', 'files': [{'filename': '01.mp3'}, {'filename': '02.flac'}]}]}
+        user = slsk.User('u')
+
+        with patch('informa.plugins.slsk.get_client') as mock_client:
+            mock_client.return_value.users.browse.return_value = browse_result
+            df_fetched = slsk.fetch_user_file_listing(user, cache_dir)
+
+        # Fresh fetch caches the file; a subsequent fetch within 7 days reads it back via real polars
+        assert user.date_fetched is not None and user.cached_path is not None
+        with patch('informa.plugins.slsk.get_client') as mock_client:
+            df_cached = slsk.fetch_user_file_listing(user, cache_dir)
+            mock_client.return_value.users.browse.assert_not_called()
+
+        assert df_fetched is not None and df_cached is not None
+        assert df_cached.equals(df_fetched)
+        assert df_cached['folder_name'].unique().to_list() == ['Artist - Album (2025)']
+
+    def test_view_files_renders_cached_dataframe(self, slsk_plugin, capsys, tmp_path):
+        cache_file = tmp_path / 'u.feather'
+        df = pl.DataFrame({
+            'dir_path': ['C:/music/Artist - Album', 'C:/music/Artist - Album'],
+            'folder_name': ['Album', 'Album'],
+        })
+        df.write_ipc(cache_file)
+        write_state(slsk_plugin, {'u': slsk.User('u', cached_path=str(cache_file))}, {})
+
+        invoke(slsk.view_files, slsk_plugin, 'u')
+
+        output = capsys.readouterr().out
+        assert 'Album' in output, 'view_files did not render the cached DataFrame through polars 2.x Config settings'

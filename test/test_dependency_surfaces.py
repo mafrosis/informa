@@ -9,12 +9,14 @@ informa.plugins.f1torrents, informa.lib.plugin and informa.plugins.slsk.
 '''
 
 import json
+import os
 import socket
 import threading
 import time
 from unittest.mock import patch
 
 import feedparser
+import paramiko
 import paho.mqtt.client as mqtt
 import pytest
 import requests
@@ -270,3 +272,286 @@ class TestSlskdRealSurface:
         assert calls[0].url == 'https://slsk.mafro.net/api/v0/transfers/downloads/someuser'
         assert json.loads(calls[0].body) == files
         assert result is True
+
+
+class TestRichRealSurface:
+    '''informa.lib.pretty renders through real rich Console/Table objects
+
+    Fails without rich's Table/Console rendering contract: the title, column headers
+    or cell values are missing from the rendered output.
+    '''
+
+    def _render(self, func, *args, **kwargs) -> str:
+        import io
+        from unittest.mock import patch as _patch
+
+        from rich.console import Console
+
+        buf = io.StringIO()
+
+        def capture_console():
+            return Console(file=buf, width=100)
+
+        with _patch('informa.lib.pretty.Console', side_effect=capture_console):
+            func(*args, **kwargs)
+        return buf.getvalue()
+
+    def test_table_renders_strings(self):
+        from informa.lib import pretty
+
+        output = self._render(pretty.table, ['Album One', 'Album Two'], columns=('album',), title='Completed')
+
+        assert 'Completed' in output
+        assert 'Album' in output  # column header
+        assert 'Album One' in output
+        assert 'Album Two' in output
+
+    def test_table_renders_dicts(self):
+        from informa.lib import pretty
+
+        output = self._render(
+            pretty.table,
+            [{'name': 'race', 'round': '1'}, {'name': 'quali', 'round': '2'}],
+            columns=('name', 'round'),
+        )
+
+        assert 'Name' in output and 'Round' in output  # headers via str.title()
+        assert 'race' in output and 'quali' in output
+
+    def test_table_renders_tuples(self):
+        from informa.lib import pretty
+
+        output = self._render(pretty.table, [('Title A', 1), ('Title B', 2)], columns=('title', 'number'))
+
+        assert 'Title A' in output and 'Title B' in output
+        assert '1' in output and '2' in output
+
+    def test_dataframe_renders(self):
+        import pandas as pd
+
+        from informa.lib import pretty
+
+        df = pd.DataFrame({'name': ['val1', 'val2'], 'count': [1, 2]})
+        output = self._render(pretty.dataframe, df, title='Data')
+
+        assert 'Data' in output
+        assert 'val1' in output and 'val2' in output
+
+    def test_dataframe_renders_date_column(self):
+        import pandas as pd
+
+        from informa.lib import pretty
+
+        df = pd.DataFrame({'date': pd.to_datetime(['2026-01-15', '2026-02-20']), 'value': [3, 4]})
+        output = self._render(pretty.dataframe, df)
+
+        assert '15-01-2026' in output, 'date column not formatted through the real rendering path'
+        assert '20-02-2026' in output
+
+
+class _MegaSSHServer(paramiko.ServerInterface):
+    'Real paramiko SSH server side, serving canned exec output over loopback TCP'
+
+    def __init__(self, output: str):
+        self.output = output
+        self.command: str | None = None
+        self.authenticated = False
+
+    def get_allowed_auths(self, username) -> str:
+        return 'publickey'
+
+    def check_auth_publickey(self, username, key) -> int:
+        self.authenticated = True
+        return paramiko.AUTH_SUCCESSFUL
+
+    def check_channel_request(self, kind, chanid) -> int:
+        return paramiko.OPEN_SUCCEEDED
+
+    def check_channel_exec_request(self, channel, command) -> bool:
+        self.command = command
+        channel.send(self.output)
+        channel.send_exit_status(0)
+        return True
+
+
+class TestParamikoRealSurface:
+    '''megadl.py SSH setup runs a real SSHClient against a real paramiko server over loopback TCP
+
+    Fails without paramiko's handshake/auth/exec contract: the key exchange, public key
+    auth or exec channel does not deliver the command and output.
+    '''
+
+    @pytest.fixture
+    def ssh_server(self, tmp_path):
+        'A real paramiko SSH server on loopback with a generated host key'
+        host_key = paramiko.RSAKey.generate(2048)
+        # megadlz output always carries an ERROR line; the parser needs it or StopIteration
+        # short-circuits main() to 0
+        server = _MegaSSHServer('Downloaded 2026-12-20.mega\nCount 3\nERROR: \n')
+
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(('127.0.0.1', 0))
+        sock.listen(1)
+        port = sock.getsockname()[1]
+
+        ready = threading.Event()
+        errors = []
+
+        def serve():
+            try:
+                conn, _ = sock.accept()
+                transport = paramiko.Transport(conn)
+                transport.add_server_key(host_key)
+                try:
+                    transport.start_server(server=server)
+                    # Wait for the exec channel to be served
+                    for _ in range(50):
+                        if server.command is not None:
+                            break
+                        time.sleep(0.1)
+                    # Give the client time to read the output before the channel EOF
+                    time.sleep(1.0)
+                finally:
+                    transport.close()
+                    sock.close()
+            except Exception as e:  # noqa: BLE001
+                errors.append(e)
+            finally:
+                ready.set()
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        yield server, port, ready, errors
+
+    @pytest.fixture
+    def client_key(self, tmp_path):
+        'Generate a client RSA key, as JORG_SSH_KEY would point at one'
+        key = paramiko.RSAKey.generate(2048)
+        path = tmp_path / 'client_id_rsa'
+        key.write_private_key_file(str(path))
+        return str(path)
+
+    @pytest.fixture
+    def resolve_jorg(self):
+        'Mock only DNS: map the hardcoded host jorg to loopback'
+        real_getaddrinfo = socket.getaddrinfo
+
+        def fake_getaddrinfo(host, *args, **kwargs):
+            if host == 'jorg':
+                host = '127.0.0.1'
+            return real_getaddrinfo(host, *args, **kwargs)
+
+        with patch('socket.getaddrinfo', side_effect=fake_getaddrinfo):
+            yield
+
+    def test_main_downloads_over_real_ssh(self, ssh_server, client_key, resolve_jorg, monkeypatch):
+        from informa.plugins import megadl
+
+        server, port, ready, errors = ssh_server
+        monkeypatch.setenv('MEGADLZ_DIR', '/mega')
+        monkeypatch.setenv('JORG_SSH_KEY', client_key)
+        # main() connects to the hardcoded host 'jorg' on port 22; resolve_jorg maps the host
+        # and this connect patch reads the loopback server port from an env var
+        real_connect = paramiko.SSHClient.connect
+
+        def connect_on_test_port(self, hostname, port=22, **kwargs):
+            return real_connect(self, hostname, int(os.environ.get('MEGA_SSH_PORT', 22)), **kwargs)
+
+        monkeypatch.setenv('MEGA_SSH_PORT', str(port))
+        with patch('paramiko.SSHClient.connect', autospec=True, side_effect=connect_on_test_port):
+            state = megadl.State()
+            count = megadl.main(state)
+
+        assert ready.wait(5), f'server thread did not finish: {errors}'
+        assert not errors
+        assert server.authenticated, 'public key auth did not complete'
+        assert server.command == b'cd /mega && megadlz\n'
+        assert count == 3
+        # main stores the raw parsed line, newline included, per the existing parser
+        assert state.completed == ['2026-12-20.mega\n']
+
+    def test_main_returns_zero_on_refused_connection(self, monkeypatch):
+        from informa.plugins import megadl
+
+        monkeypatch.setenv('MEGADLZ_DIR', '/mega')
+        monkeypatch.delenv('JORG_SSH_KEY', raising=False)
+        # Nothing listens on this port: paramiko raises NoValidConnectionsError
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(('127.0.0.1', 0))
+            dead_port = s.getsockname()[1]
+
+        real_connect = paramiko.SSHClient.connect
+
+        def connect_on_dead_port(self, hostname, port=22, **kwargs):
+            return real_connect(self, hostname, dead_port, **kwargs)
+
+        with patch('paramiko.SSHClient.connect', autospec=True, side_effect=connect_on_dead_port):
+            count = megadl.main(megadl.State())
+
+        assert count == 0
+
+
+class TestUvicornRealSurface:
+    '''informa.main.start constructs a real uvicorn Server and serves the real FastAPI app
+
+    Fails without uvicorn's config/server contract: the server does not bind, or /health
+    does not respond with {"status": "healthy"}.
+    '''
+
+    def test_config_construction(self):
+        import uvicorn
+
+        from informa.main import Server, app
+
+        config = uvicorn.Config(
+            app.fastapi,
+            loop='asyncio',
+            host='127.0.0.1',
+            port=0,
+            proxy_headers=True,
+            forwarded_allow_ips='*',
+        )
+        server = Server(config=config)
+
+        assert server.config.host == '127.0.0.1'
+        assert server.config.port == 0
+        assert server.config.proxy_headers is True
+        assert server.config.forwarded_allow_ips == '*'
+
+    def test_start_serves_health_endpoint(self):
+        import asyncio
+        import contextlib
+
+        import urllib.request
+
+        from informa.main import start
+
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(('127.0.0.1', 0))
+            port = s.getsockname()[1]
+
+        def get_health():
+            'Blocking request in a worker thread so the server loop stays free'
+            try:
+                with urllib.request.urlopen(f'http://127.0.0.1:{port}/health', timeout=2) as resp:
+                    return json.loads(resp.read())
+            except OSError:
+                return None
+
+        async def scenario():
+            server_task = asyncio.create_task(start('127.0.0.1', port, only_run_plugins=[]))
+            healthy = None
+            try:
+                for _ in range(75):
+                    await asyncio.sleep(0.2)
+                    healthy = await asyncio.to_thread(get_health)
+                    if healthy is not None:
+                        break
+                assert healthy == {'status': 'healthy'}, f'server never became healthy, last: {healthy}'
+            finally:
+                server_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, TimeoutError):
+                    await asyncio.wait_for(server_task, timeout=10)
+
+        asyncio.run(scenario())

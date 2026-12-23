@@ -38,26 +38,26 @@
 
 ## 4. Maintained major dependency bumps and unused dependency removal
 
-- [ ] 4.1 Attempt `rich` `~=15.0` in `pyproject.toml`; add real Console/Table rendering coverage for
+- [x] 4.1 Attempt `rich` `~=15.0` in `pyproject.toml`; add real Console/Table rendering coverage for
   `informa/lib/pretty.py`, run `make test` and `make typecheck`, and make only required compatibility
   edits with focused regression tests. Keep the bump only with that evidence; otherwise restore
   `rich~=14.0` and record the deferral
-- [ ] 4.2 Attempt `paramiko` `~=5.1`; exercise `informa/plugins/megadl.py` SSH setup with a real
+- [x] 4.2 Attempt `paramiko` `~=5.1`; exercise `informa/plugins/megadl.py` SSH setup with a real
   `SSHClient` and policy while mocking only network transport, run `make test` and `make typecheck`, and
   make only required compatibility edits with focused regression tests. Keep the bump only with that
   evidence; otherwise restore `paramiko~=3.4.0` and record the deferral
-- [ ] 4.3 Attempt `uvicorn` `0.58.0`; add real `uvicorn.Config`/`Server` construction coverage for
+- [x] 4.3 Attempt `uvicorn` `0.58.0`; add real `uvicorn.Config`/`Server` construction coverage for
   `informa.main.start`, run `make test` and `make typecheck`, and make only required compatibility edits
   with focused regression tests. Keep the bump only with that evidence; otherwise restore
   `uvicorn==0.35.0` and record the deferral. The container server smoke remains a final verification
-- [ ] 4.4 Attempt `polars` `~=2.2`; cover the real IPC round trip and display-configuration call sites
+- [x] 4.4 Attempt `polars` `~=2.2`; cover the real IPC round trip and display-configuration call sites
   in `informa/plugins/slsk.py`, run `make test` and `make typecheck`, and make only required compatibility
   edits with focused regression tests. Keep the bump only with that evidence; otherwise restore
   `polars~=1.30.0` and record the deferral
-- [ ] 4.5 Remove the unused direct `pyarrow` dependency from `pyproject.toml`, confirm it is absent from
+- [x] 4.5 Remove the unused direct `pyarrow` dependency from `pyproject.toml`, confirm it is absent from
   the synchronized test environment, and run the real Polars IPC tests plus `make test` and
   `make typecheck` without it
-- [ ] 4.6 Confirm every compatibility edit has a focused test that fails without it under the new
+- [x] 4.6 Confirm every compatibility edit has a focused test that fails without it under the new
   dependency version, run `{gate}` including `make typecheck` and the suite with `DeprecationWarning`
   treated as an error, name any deferred packages and their retained pins in the commit message, and
   commit this group
