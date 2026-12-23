@@ -32,3 +32,11 @@ build:
 .PHONY: changes
 changes:
 	@bun .opencode/workflow/changestat.ts
+
+.PHONY: install
+install: build install-cli
+	docker compose up -d
+
+.PHONY: install-cli
+install-cli: dist
+	uv tool install --force dist/informa-0.1-py3-none-any.whl
