@@ -6,6 +6,11 @@ Date: 2026-12-22
 
 Accepted (amended)
 
+Amended by `0017-python-313-production-runtime`: both Docker stages use the shared
+`python:3.13-slim-bookworm` base and the runtime installs Playwright Chromium itself, so the
+sentences naming the `python:3.12-slim` builder and the Playwright-based runtime stage image no
+longer hold.
+
 Amended by the operator documentation of `core-runtime-reliability` (commit `e8dc906`): the
 README's Operating section now documents the `uv tool` installation procedure and its snapshot
 caveat, so the sentence above saying no such procedure is documented no longer holds.

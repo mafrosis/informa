@@ -62,34 +62,50 @@
   treated as an error, name any deferred packages and their retained pins in the commit message, and
   commit this group
 
+### Deviations from the plan
+
+- Task 5.1/design prescribed the runtime utilities as `curl`, `gnupg` and `xvfb` with the
+  remaining system dependencies coming from `playwright install --with-deps chromium`. The
+  first image build failed (`exit code: 127`) because the Playwright node driver
+  (`/usr/local/lib/python3.13/site-packages/playwright/driver/node`) needs `libatomic.so.1`,
+  which the slim-bookworm base does not ship and `--with-deps` does not install before the
+  driver runs. `libatomic1` was added to the runtime apt-get install list, after which the
+  build succeeded.
+- Task 5.6/the design assumed the production `AppConfig` file already existed with
+  `kindle_gcal` disabled. Inspection of the running production container showed the opposite:
+  no `config.yaml` existed and `kindle_gcal` was Enabled (last run 2026-12-22). To reach the
+  task's required end state, `kindle_gcal` was disabled with `admin disable --persist` in the
+  old container first, which created the file; it was then exported and restored into the
+  replacement before start as planned.
+
 ## 5. Debian Python 3.13 runtime with Chromium and decision records
 
-- [ ] 5.1 Update `Dockerfile`: use `FROM python:3.13-slim-bookworm` for both builder and runtime,
+- [x] 5.1 Update `Dockerfile`: use `FROM python:3.13-slim-bookworm` for both builder and runtime,
   remove `ARG PLAYWRIGHT_VERSION` and the `mcr.microsoft.com/playwright/python` runtime image, keep the
   builder wheel build and runtime `--no-index --no-deps` install, set
   `PLAYWRIGHT_BROWSERS_PATH=/ms-playwright`, and run `playwright install --with-deps chromium` after
   the runtime wheels are installed while retaining the existing `curl`, `gnupg` and `xvfb` utilities
-- [ ] 5.2 Remove the obsolete `PLAYWRIGHT_VERSION` build arg from `docker-compose.yml` while
+- [x] 5.2 Remove the obsolete `PLAYWRIGHT_VERSION` build arg from `docker-compose.yml` while
   preserving the unrelated pre-existing uncommitted edits in that file, and stage only the build-arg
   hunk for this group's commit
-- [ ] 5.3 Write `docs/decisions/0017-python-313-production-runtime.md` with status `Proposed` and
+- [x] 5.3 Write `docs/decisions/0017-python-313-production-runtime.md` with status `Proposed` and
   Status, Context, Decision and Consequences sections, recording the Python 3.13 minimum target, shared
   `python:3.13-slim-bookworm` builder/runtime, Chromium-only Playwright installation, rejected official
   Playwright image and browser alternatives, and consequences; declare that it amends `0012` and add its
   row to `docs/decisions/README.md`
-- [ ] 5.4 Amend `docs/decisions/0012-vendored-libraries-and-distribution.md`: add an amendment block
+- [x] 5.4 Amend `docs/decisions/0012-vendored-libraries-and-distribution.md`: add an amendment block
   under Status naming `0017` and the builder/runtime base change, and verify its
   `docs/decisions/README.md` row remains `Accepted (amended)`
-- [ ] 5.5 Record the current production image ID for rollback, build with `make build`, and smoke-test
+- [x] 5.5 Record the current production image ID for rollback, build with `make build`, and smoke-test
   `ghcr.io/mafrosis/informa:dev` in temporary containers: use `docker run --entrypoint python` to
   confirm Python 3.13 and `import playwright`, launch headless
   Chromium and screenshot a `data:` URL, then start the server with `--plugins dans` on an ephemeral
   loopback port and confirm `/health` returns JSON equivalent to `{"status": "healthy"}`; stop and remove
   the temporary containers
-- [ ] 5.6 Export the old production container's `AppConfig` file, create the replacement without starting
+- [x] 5.6 Export the old production container's `AppConfig` file, create the replacement without starting
   it, restore the file at `_get_app_config_path`, and only then start the replacement. Confirm
   `docker compose exec informa informa --server http://localhost:3000 admin list` reports `kindle_gcal`
   as Disabled and `/health` is healthy
-- [ ] 5.7 Set record `0017` status to `Accepted` and update its row in `docs/decisions/README.md`
-- [ ] 5.8 Run `{gate}` including `make typecheck` and commit this group, staging only the
+- [x] 5.7 Set record `0017` status to `Accepted` and update its row in `docs/decisions/README.md`
+- [x] 5.8 Run `{gate}` including `make typecheck` and commit this group, staging only the
   `docker-compose.yml` hunk from 5.2

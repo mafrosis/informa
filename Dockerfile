@@ -1,7 +1,5 @@
-ARG PLAYWRIGHT_VERSION=v1.55.0
-
 # --- Stage 1: Build Wheels ---
-FROM python:3.12-slim AS builder
+FROM python:3.13-slim-bookworm AS builder
 
 WORKDIR /src
 
@@ -22,13 +20,13 @@ RUN python -m pip wheel --no-cache-dir --wheel-dir /dist . --no-build-isolation
 
 
 # --- Stage 2: Minimal Runtime Environment ---
-# Make Playwright available via baseimage
-FROM mcr.microsoft.com/playwright/python:${PLAYWRIGHT_VERSION}-noble
+FROM python:3.13-slim-bookworm
 
-# Install necessary runtime utilities
+# Install necessary runtime utilities; libatomic1 is required by the Playwright node driver
 RUN apt-get update && apt-get install -y --no-install-recommends \
 	curl \
 	gnupg \
+	libatomic1 \
 	xvfb \
 	&& rm -rf /var/lib/apt/lists/*
 
@@ -39,6 +37,10 @@ COPY --from=builder /dist /dist
 
 # Install everything in /dist using the --no-deps flag
 RUN python -m pip install --no-cache-dir --no-index --find-links=/dist --only-binary :all: --no-deps /dist/*
+
+# Install Playwright Chromium and its system dependencies from the installed wheel
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN playwright install --with-deps chromium
 
 COPY ./templates /src/templates
 
