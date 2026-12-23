@@ -41,6 +41,13 @@ The `informa` command runs the server and talks to one:
 - **State files**: one JSON file per plugin under `STATE_DIR` (default `./state`), named
   `informa.plugins.<name>.json`. Writes are atomic. MQTT publication is best-effort after the
   state write, with the broker from `MQTT_HOST` (default `trevor`).
+- **Failed runs**: a caught run failure with readable state is recorded on disk as a bounded
+  `last_error`/`last_error_at` summary (255 characters, no traceback) and published to a retained
+  `informa/<plugin>/last_error` MQTT topic, which clears on the next successful run. It is visible
+  through `admin list` (status `Enabled/Disabled (last run failed)`), the admin API, `informa
+  plugin <name> last-run`, and server logs (which now carry the traceback at INFO) — without
+  waiting for the alarm email. Plugin-owned state keeps its last durable values; partial work from
+  the failed run is discarded, and an unreadable state file is left untouched.
 - **Repairing unreadable state**: an unreadable state file disables only its own plugin, and
   `admin list` shows the error naming the file. There is no automatic reset — fix the JSON by hand.
   The known `slsk` corruption caused by an old `rename-user-pattern` puts a `<pattern>: [albums]`

@@ -52,10 +52,10 @@ moment.
 | [0002](0002-adopt-gaw-change-workflow.md) | Adopt GAW as the change workflow | Accepted |
 | [0003](0003-async-plugin-model-on-rocketry.md) | Async plugin model on Rocketry | Accepted (amended) |
 | [0004](0004-fastapi-as-plugin-surface.md) | FastAPI as a plugin surface | Accepted (amended) |
-| [0005](0005-plugin-state-as-dataclasses-and-json.md) | Plugin state as dataclasses and JSON | Accepted (amended) |
+| [0005](0005-plugin-state-as-dataclasses-and-json.md) | Plugin state as dataclasses and JSON | Accepted (amended by 0013, 0015, 0019) |
 | [0006](0006-plugin-discovery-and-lifecycle.md) | Plugin discovery and lifecycle | Accepted (amended) |
 | [0007](0007-cli-as-http-client-of-the-server.md) | CLI as an HTTP client of the server | Accepted (amended) |
-| [0008](0008-alarms-and-telemetry.md) | Alarms and telemetry | Accepted (amended) |
+| [0008](0008-alarms-and-telemetry.md) | Alarms and telemetry | Accepted (amended by 0015, 0019) |
 | [0009](0009-plugin-authoring-contract.md) | Plugin authoring contract | Accepted (amended) |
 | [0010](0010-configuration-and-secrets.md) | Configuration and secrets | Accepted (amended) |
 | [0011](0011-deployment-and-network-trust-model.md) | Deployment and network trust model | Accepted |
@@ -66,3 +66,4 @@ moment.
 | [0016](0016-isolate-plugin-load-and-lifecycle-failures.md) | Isolate plugin load and lifecycle failures | Accepted |
 | [0017](0017-python-313-production-runtime.md) | Python 3.13 production runtime | Accepted |
 | [0018](0018-plugin-shared-state-isolation.md) | Plugin shared-state isolation | Accepted |
+| [0019](0019-plugin-failure-record.md) | Plugin failure record | Accepted |

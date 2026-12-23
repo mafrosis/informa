@@ -242,8 +242,10 @@ def current(plugin: InformaPlugin):
   `<CONFIG_DIR>/informa.plugins.<name>.yaml` (`0005`).
 - `STATE_DIR` defaults to `./state`, `CONFIG_DIR` to `./config` and `TEMPLATE_DIR` to `./templates`.
   Resolve every path against these absolute directories; never call `os.chdir` (`0013`).
-- State is written atomically and only after a successful run. An existing but invalid state file
-  raises `StateJsonDecodeError` instead of resetting (`0015`).
+- State is written atomically — after a successful run, and best-effort on a caught run failure
+  with readable state (error metadata only, never a failed `main`'s partial work; `0019`). An
+  existing but invalid state file raises `StateJsonDecodeError` instead of resetting (`0015`), and
+  an unreadable file is not replaced by failure recording.
 - Do not read state at import time; `load_state()` is on demand (`0015`).
 
 #### CLI commands
@@ -348,7 +350,7 @@ def current(plugin: InformaPlugin):
 2. **Plugin naming:** Full plugin names are `informa.plugins.{name}`
 3. **Registration:** A Click group alone does not register a plugin; it needs `@app.task` or `@app.api`
 4. **Stale CLI:** A new plugin missing from `informa plugin --help` usually means the `informa` on PATH is an old install; refresh it with `uv tool install --force --editable .`
-5. **State persistence:** State is only saved after successful execution
+5. **State persistence:** State is saved after successful execution, and a caught run failure with readable state persists only error metadata (`last_error`/`last_error_at`, `0019`); plugin-owned fields keep their last durable values on failure
 6. **Config reload:** Configuration is reloaded on every plugin execution; an empty config file calls `main(state)` without a config
 7. **Working directory:** The server does not change directory; resolve paths against `STATE_DIR`, `CONFIG_DIR` and `TEMPLATE_DIR`
 8. **Return values:** Always return an integer from `main()`, never None

@@ -14,6 +14,13 @@ newer than disk because a publish failure skipped persistence. The broker host i
 `MQTT_HOST` (default `trevor`) in both publication paths. The test named below as misnamed has
 been renamed to `test_execute_plugin_no_mqtt_at_debug_level`.
 
+Also amended by [0019](0019-plugin-failure-record.md): the retained topics are now
+`informa/<plugin>/last_run`, `informa/<plugin>/last_count` and `informa/<plugin>/last_error`; the
+autodiscovery setup publishes a third sensor; a first run can publish with `last_run` null; a
+zero-length `last_error` payload clears the broker's retained error after recovery; and failure
+publication follows a successful failure-state write under the same DEBUG gate. The publication
+order, bounded waits, and DEBUG suppression described above stand for the success path.
+
 ## Context
 
 Informa has two external notification channels: Mailgun email and retained MQTT state. Alerts and

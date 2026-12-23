@@ -19,6 +19,12 @@ temporary file, `os.replace`), a state file that exists but cannot be decoded ra
 and `last_run`/`last_count` are read on demand via `refresh_metadata` rather than eagerly at
 plugin construction.
 
+Also amended by [0019](0019-plugin-failure-record.md): `StateBase` gains two more nullable common
+fields, `last_error` and `last_error_at`, and persistence is no longer success-only — a caught
+run failure with readable state persists error metadata onto the last durable state (never the
+mutated object `main` received), while a successful run clears both fields. The common-field and
+persistence descriptions above stand for the fields and timing they name.
+
 ## Context
 
 Plugin state and plugin configuration use dataclass-related base classes but different file formats
