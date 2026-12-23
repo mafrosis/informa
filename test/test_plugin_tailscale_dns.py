@@ -223,14 +223,15 @@ def test_permanent_errors_follow_framework_contract():
 def test_execute_alarms_without_advancing_state(status, body, expected_error, state_dir):
     '''
     Ensure token-endpoint failures reach the framework alarm without advancing in-memory or
-    persisted run metadata
+    persisted run metadata; the failure record is the only state change
 
     Fails without the execute boundary contract: a failure reports a successful run and overwrites
-    last_run/last_count on disk.
+    last_run/last_count on disk, or persists partial plugin work.
     '''
+    import json
+
     state_file = state_dir / f'{tailscale_dns.__name__}.json'
-    seeded = '{"last_run": "2026-12-23T00:00:00+11:00", "last_count": 7, "tailnet": {"trevor": "100.64.0.1"}}'
-    state_file.write_text(seeded)
+    state_file.write_text('{"last_run": "2026-12-23T00:00:00+11:00", "last_count": 7, "tailnet": {"trevor": "100.64.0.1"}}')
 
     plugin = InformaPlugin(tailscale_dns)
     plugin.refresh_metadata()
@@ -249,4 +250,10 @@ def test_execute_alarms_without_advancing_state(status, body, expected_error, st
     mock_alarm.assert_called_once()
     assert plugin.last_run == last_run_before
     assert plugin.last_count == last_count_before
-    assert state_file.read_text() == seeded
+
+    persisted = json.loads(state_file.read_text())
+    assert persisted['last_run'] == '2026-12-23T00:00:00+11:00'
+    assert persisted['last_count'] == 7
+    assert persisted['tailnet'] == {'trevor': '100.64.0.1'}
+    assert persisted['last_error'].startswith(f'{expected_error.__name__}: ')
+    assert persisted['last_error_at']

@@ -44,6 +44,9 @@ logger = PluginAdapter(logging.getLogger('informa'))
 # Smallest HTTP status considered a client error, for response mapping
 HTTP_CLIENT_ERROR_MIN = 400
 
+# Failure summaries are bounded for MQTT sensor states (Home Assistant limit)
+LAST_ERROR_MAX = 255
+
 
 @dataclass
 class InformaTask:
@@ -74,6 +77,8 @@ class InformaPlugin:
     request_timeout: int | None = None
     last_run: datetime.datetime | None = None
     last_count: int | None = None
+    last_error: str | None = None
+    last_error_at: datetime.datetime | None = None
     commands: dict[str, click.core.Command] | None = None
     api_routes: list[Any] = field(default_factory=list)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
@@ -426,6 +431,7 @@ class InformaPlugin:
         result = ExecutionResult()
 
         with self.execution_guard():
+            state: StateBase | None = None
             try:
                 state = self.load_state()
 
@@ -445,9 +451,11 @@ class InformaPlugin:
                     self.logger.debug('WARN: Plugin %s did not return a value', self.name)
                     ret = 1
 
-                # Update common plugin state attributes
+                # Update common plugin state attributes, clearing any recorded failure
                 state.last_run = now_aest()
                 state.last_count = ret
+                state.last_error = None
+                state.last_error_at = None
 
                 # Persist plugin metadata before any telemetry, so a broker failure cannot lose it
                 self.write_state(state)
@@ -455,6 +463,8 @@ class InformaPlugin:
                 result.count = ret
                 self.last_run = state.last_run
                 self.last_count = ret
+                self.last_error = None
+                self.last_error_at = None
 
                 if self.logger.getEffectiveLevel() != logging.DEBUG:
                     # Publish state to MQTT only after it is safely on disk
@@ -462,19 +472,46 @@ class InformaPlugin:
                     self.logger.debug('Published to informa/%s via MQTT', self.name)
 
             except AppError as e:
-                if alarm:
-                    raise_alarm(self.logger, str(e), e)
+                self.record_failure(state, e, str(e), alarm)
                 result.error = e
             except ValidationError as e:
-                if alarm:
-                    raise_alarm(self.logger, 'State ValidationError, possible corruption', e)
+                self.record_failure(state, e, 'State ValidationError, possible corruption', alarm)
                 result.error = e
             except Exception as e:  # noqa: BLE001
-                if alarm:
-                    raise_alarm(self.logger, f'Unhandled exception {e.__class__.__name__}', e)
+                self.record_failure(state, e, f'Unhandled exception {e.__class__.__name__}', alarm)
                 result.error = e
 
         return result
+
+    def record_failure(self, state: StateBase | None, exc: Exception, alarm_msg: str, alarm: bool):
+        '''
+        Record a caught failure on the plugin's last durable state, best-effort, then alarm
+
+        The error metadata is applied to a freshly loaded copy of the last durable state, never
+        to the mutated state object a failed main received, so partial plugin work is not
+        persisted. Persistence is skipped when the initial state load failed. An alarm-send
+        failure is logged and swallowed so it cannot replace the original ExecutionResult.
+        '''
+        if state is not None:
+            try:
+                durable = self.load_state()
+                durable.last_error = f'{type(exc).__name__}: {exc}'[:LAST_ERROR_MAX]
+                durable.last_error_at = now_aest()
+
+                self.write_state(durable)
+                self.logger.debug('Recorded failure for %s in state', self.name)
+
+                # Assign the plugin's error metadata from the persisted state
+                self.last_error = durable.last_error
+                self.last_error_at = durable.last_error_at
+            except Exception as e:  # noqa: BLE001
+                self.logger.error('Unable to record %s failure in state: %s', self.name, e)
+
+        if alarm:
+            try:
+                raise_alarm(self.logger, alarm_msg, exc)
+            except Exception as e:  # noqa: BLE001
+                self.logger.error('Alarm send failed for %s: %s', self.name, e)
 
     def last_run_impl(self):
         'When was the last run?'

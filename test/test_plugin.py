@@ -14,12 +14,14 @@ from unittest.mock import Mock, patch
 
 import click
 import pytest
+import requests
 from fastapi import HTTPException
 from marshmallow.exceptions import ValidationError
 from zoneinfo import ZoneInfo
 
 from informa.exceptions import (
     AppError,
+    MailgunKeyMissing,
     PluginAlreadyRunning,
     PluginDisabled,
     PluginRequiresConfigError,
@@ -137,6 +139,36 @@ class TestStateManagement:
 
         assert state.last_count == 10
         assert state.last_run is not None
+
+    def test_load_old_state_without_error_fields(self, test_plugin, temp_state_dir):
+        '''An old state file without the failure-record keys decodes with both fields None
+
+        Control for the additive StateBase schema: existing state files must keep decoding.
+        '''
+        state_file = Path(temp_state_dir) / 'informa.plugins.test_plugin.json'
+        state_file.write_text('{"last_run": "2024-01-01T00:00:00+11:00", "last_count": 3}')
+
+        state = test_plugin.load_state()
+
+        assert state.last_run is not None
+        assert state.last_count == 3
+        assert state.last_error is None
+        assert state.last_error_at is None
+
+    def test_error_fields_round_trip(self, test_plugin, temp_state_dir):
+        '''A write/load round trip preserves a populated last_error and timezone-aware last_error_at
+
+        Fails without the StateBase failure-record fields: StateBase has no last_error
+        attribute, so the round trip raises AttributeError instead of returning the values.
+        '''
+        at = datetime.datetime(2024, 1, 1, 12, 0, 0, tzinfo=ZoneInfo('Australia/Melbourne'))
+
+        test_plugin.write_state(StateBase(last_error='RuntimeError: kaboom', last_error_at=at))
+
+        state = test_plugin.load_state()
+        assert state.last_error == 'RuntimeError: kaboom'
+        assert state.last_error_at == at
+        assert state.last_error_at.tzinfo is not None
 
     def test_write_state_with_custom_types(self, test_plugin, temp_state_dir):
         '''Test writing state with custom types like Decimal and set'''
@@ -1278,3 +1310,216 @@ class TestRunNowImpl:
 
         with pytest.raises(PluginDisabled, match='admin enable'):
             test_plugin.run_now_impl()
+
+
+class TestFailureRecord:
+    '''execute records the caught failure on durable state and clears it on recovery
+
+    Fails without the failure-record contract: a failed run leaves state untouched, so
+    last_run keeps reporting the last success and the failure detail exists only in email.
+    '''
+
+    @staticmethod
+    def run_failing(plugin: InformaPlugin, exc: Exception):
+        def main_func(state: StateBase) -> int:
+            raise exc
+
+        with (
+            patch.object(plugin, 'main_func', main_func),
+            patch.object(plugin, 'config_cls', None),
+            patch('informa.lib.plugin.raise_alarm') as mock_alarm,
+        ):
+            result = plugin.execute()
+
+        return result, mock_alarm
+
+    @staticmethod
+    def run_successful(plugin: InformaPlugin):
+        def main_func(state: StateBase) -> int:
+            return 2
+
+        with (
+            patch.object(plugin, 'main_func', main_func),
+            patch.object(plugin, 'config_cls', None),
+            patch('informa.lib.plugin.publish_plugin_run_to_mqtt'),
+        ):
+            return plugin.execute()
+
+    @pytest.mark.parametrize(
+        'make_exc,prefix',
+        [
+            (lambda: AppError('Test error'), 'AppError: '),
+            (lambda: ValidationError('bad state'), 'ValidationError: '),
+            (lambda: RuntimeError('kaboom'), 'RuntimeError: kaboom'),
+        ],
+    )
+    def test_failure_persists_summary_and_timestamp(self, test_plugin, temp_state_dir, make_exc, prefix):
+        '''Each caught failure class persists a '<class>: <message>' summary and a timestamp
+
+        Fails without the failure-record contract: the except branches only alarm and set
+        result.error, so state.last_error is never written and decoding raises AttributeError.
+        '''
+        exc = make_exc()
+
+        result, mock_alarm = self.run_failing(test_plugin, exc)
+
+        state = test_plugin.load_state()
+        assert state.last_error.startswith(prefix)
+        assert state.last_error_at is not None
+        assert state.last_error_at.tzinfo is not None
+        assert result.error is exc
+        mock_alarm.assert_called_once()
+        assert test_plugin.last_error == state.last_error
+        assert test_plugin.last_error_at == state.last_error_at
+
+    def test_failure_summary_capped_at_255(self, test_plugin, temp_state_dir):
+        '''The summary is truncated as a whole to 255 characters
+
+        Fails without the cap: the full message is stored, exceeding the MQTT sensor bound.
+        '''
+        exc = RuntimeError('x' * 500)
+
+        self.run_failing(test_plugin, exc)
+
+        state = test_plugin.load_state()
+        assert len(state.last_error) == 255
+        assert state.last_error.startswith('RuntimeError: xxx')
+
+    def test_successful_run_clears_recorded_error(self, test_plugin, temp_state_dir):
+        '''A later successful run clears both fields on disk and on the plugin
+
+        Fails without the clearing contract: the error fields survive the successful run,
+        leaving a healthy plugin reporting a stale failure.
+        '''
+        self.run_failing(test_plugin, RuntimeError('kaboom'))
+        assert test_plugin.load_state().last_error == 'RuntimeError: kaboom'
+        assert test_plugin.last_error == 'RuntimeError: kaboom'
+
+        self.run_successful(test_plugin)
+
+        state = test_plugin.load_state()
+        assert state.last_run is not None
+        assert state.last_error is None
+        assert state.last_error_at is None
+        assert test_plugin.last_error is None
+        assert test_plugin.last_error_at is None
+
+
+class TestFailureRecordIsolation:
+    '''Failure recording preserves the last durable plugin-owned state and cannot destroy the alarm
+
+    Fails without the durable-state isolation contract: recording writes the mutated state
+    object main received, persisting partial plugin work, or a secondary failure replaces
+    the run's original error.
+    '''
+
+    def test_failed_main_mutation_not_persisted(self, test_plugin, temp_state_dir):
+        '''A main that mutates a plugin-owned field then raises leaves it at its durable value
+
+        Fails without the reload-before-write contract: writing the mutated object persists
+        the partial work (seen contains 'partial').
+        '''
+
+        @dataclass
+        class MutatingState(StateBase):
+            seen: list[str] = field(default_factory=list)
+
+        with patch.object(test_plugin, 'state_cls', MutatingState):
+            test_plugin.write_state(MutatingState(seen=['before']))
+
+            def main_func(state: StateBase) -> int:
+                state.seen.append('partial')
+                raise RuntimeError('kaboom')
+
+            with (
+                patch.object(test_plugin, 'main_func', main_func),
+                patch.object(test_plugin, 'config_cls', None),
+                patch('informa.lib.plugin.raise_alarm'),
+            ):
+                test_plugin.execute()
+
+            state = test_plugin.load_state()
+            assert state.seen == ['before']
+            assert state.last_error == 'RuntimeError: kaboom'
+
+    def test_initial_state_load_failure_skips_persistence(self, test_plugin, temp_state_dir):
+        '''An initial StateJsonDecodeError alarms the original error and leaves the file unchanged
+
+        Fails without the empty-state sentinel: the failure branch dereferences the unbound
+        state reference (NameError) or attempts a write that replaces the invalid file.
+        '''
+        state_file = Path(temp_state_dir) / 'informa.plugins.test_plugin.json'
+        invalid = '{not json'
+        state_file.write_text(invalid)
+        ran = []
+
+        def main_func(state: StateBase) -> int:
+            ran.append(True)
+            raise RuntimeError('main should not run')
+
+        ran = []
+
+        with (
+            patch.object(test_plugin, 'main_func', main_func),
+            patch.object(test_plugin, 'config_cls', None),
+            patch('informa.lib.plugin.raise_alarm') as mock_alarm,
+        ):
+            result = test_plugin.execute()
+
+        assert ran == []
+        mock_alarm.assert_called_once()
+        assert isinstance(result.error, StateJsonDecodeError)
+        assert state_file.read_text() == invalid
+
+    def test_failure_reload_or_write_error_is_swallowed(self, test_plugin, temp_state_dir):
+        '''A failure-state reload/write error is logged without replacing the result or alarm
+
+        Fails without the best-effort containment: the secondary failure escapes execute or
+        becomes result.error, and the alarm is suppressed.
+        '''
+        def main_func(state: StateBase) -> int:
+            raise RuntimeError('kaboom')
+
+        test_plugin.logger = Mock()
+
+        with (
+            patch.object(test_plugin, 'main_func', main_func),
+            patch.object(test_plugin, 'config_cls', None),
+            patch.object(
+                test_plugin,
+                'load_state',
+                side_effect=[StateBase(), OSError('disk on fire')],
+            ),
+            patch('informa.lib.plugin.raise_alarm') as mock_alarm,
+        ):
+            result = test_plugin.execute()
+
+        assert mock_alarm.call_count == 1
+        assert mock_alarm.call_args.args[1] == 'Unhandled exception RuntimeError'
+        assert isinstance(result.error, RuntimeError)
+        logged = [str(c) for c in test_plugin.logger.error.call_args_list]
+        assert any('disk on fire' in c for c in logged), f'write failure not logged in {logged}'
+
+    @pytest.mark.parametrize(
+        'alarm_exc',
+        [MailgunKeyMissing('no key'), requests.RequestException('network down')],
+    )
+    def test_alarm_send_failure_preserves_original_result(self, test_plugin, temp_state_dir, alarm_exc):
+        '''A Mailgun or network failure during alarming cannot replace result.error
+
+        Fails without the alarm containment: the alarm exception escapes execute (or replaces
+        result.error), losing the original run failure.
+        '''
+        def main_func(state: StateBase) -> int:
+            raise RuntimeError('kaboom')
+
+        with (
+            patch.object(test_plugin, 'main_func', main_func),
+            patch.object(test_plugin, 'config_cls', None),
+            patch('informa.lib.plugin.raise_alarm', side_effect=alarm_exc) as mock_alarm,
+        ):
+            result = test_plugin.execute()
+
+        mock_alarm.assert_called_once()
+        assert isinstance(result.error, RuntimeError)
+        assert 'kaboom' in str(result.error)

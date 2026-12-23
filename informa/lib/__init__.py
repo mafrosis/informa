@@ -25,6 +25,8 @@ class StateBase(DataClassJsonMixin):
 
     last_run: datetime.datetime | None = None
     last_count: int | None = None
+    last_error: str | None = None
+    last_error_at: datetime.datetime | None = None
 
 
 class PluginAdapter(logging.LoggerAdapter):
