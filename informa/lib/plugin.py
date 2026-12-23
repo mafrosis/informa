@@ -122,6 +122,28 @@ class InformaPlugin:
         'The lock serialising execute and direct state-writing tasks of this plugin'
         return self._lock
 
+    @contextlib.contextmanager
+    def execution_guard(self):
+        '''
+        Acquire this plugin's execution lock without blocking
+
+        The lock is released on exit, including when the guarded body raises. Direct
+        state-writing CLI commands and `execute` share this guard, so every writer of
+        the plugin's state serialises within one process.
+
+        Raises:
+            PluginAlreadyRunning: If the plugin is already executing
+
+        Yields:
+            None
+        '''
+        if not self._lock.acquire(blocking=False):
+            raise PluginAlreadyRunning(self.name)
+        try:
+            yield
+        finally:
+            self._lock.release()
+
     def get_class_attr(self, type_):
         '''
         Return the class type defined in the plugin, which inherits from `type_`
@@ -400,63 +422,58 @@ class InformaPlugin:
         Returns:
             An ExecutionResult carrying the item count or the failure
 
-        Raises:
-            PluginAlreadyRunning: If the plugin is already executing
+        A concurrent invocation raises PluginAlreadyRunning through the execution guard.
         '''
-        if not self._lock.acquire(blocking=False):
-            raise PluginAlreadyRunning(self.name)
-
         result = ExecutionResult()
 
-        try:
-            state = self.load_state()
+        with self.execution_guard():
+            try:
+                state = self.load_state()
 
-            self.logger.info('Running, last run: %s', state.last_run or 'Never')
+                self.logger.info('Running, last run: %s', state.last_run or 'Never')
 
-            # Reload config each time plugin runs
-            config = self.load_config()
+                # Reload config each time plugin runs
+                config = self.load_config()
 
-            # Run plugin's decorated main function with or without config
-            if config is not None:
-                ret = self.main_func(state, config)
-            else:
-                ret = self.main_func(state)
+                # Run plugin's decorated main function with or without config
+                if config is not None:
+                    ret = self.main_func(state, config)
+                else:
+                    ret = self.main_func(state)
 
-            # Handle misbehaving plugins (when main does not return a value)
-            if ret is None:
-                self.logger.debug('WARN: Plugin %s did not return a value', self.name)
-                ret = 1
+                # Handle misbehaving plugins (when main does not return a value)
+                if ret is None:
+                    self.logger.debug('WARN: Plugin %s did not return a value', self.name)
+                    ret = 1
 
-            # Update common plugin state attributes
-            state.last_run = now_aest()
-            state.last_count = ret
+                # Update common plugin state attributes
+                state.last_run = now_aest()
+                state.last_count = ret
 
-            # Persist plugin metadata before any telemetry, so a broker failure cannot lose it
-            self.write_state(state)
-            self.logger.debug('Plugin returned %s. State persisted.', ret)
-            result.count = ret
-            self.last_run = state.last_run
-            self.last_count = ret
+                # Persist plugin metadata before any telemetry, so a broker failure cannot lose it
+                self.write_state(state)
+                self.logger.debug('Plugin returned %s. State persisted.', ret)
+                result.count = ret
+                self.last_run = state.last_run
+                self.last_count = ret
 
-            if self.logger.getEffectiveLevel() != logging.DEBUG:
-                # Publish state to MQTT only after it is safely on disk
-                publish_plugin_run_to_mqtt(self.name, state)
-                self.logger.debug('Published to informa/%s via MQTT', self.name)
+                if self.logger.getEffectiveLevel() != logging.DEBUG:
+                    # Publish state to MQTT only after it is safely on disk
+                    publish_plugin_run_to_mqtt(self.name, state)
+                    self.logger.debug('Published to informa/%s via MQTT', self.name)
 
-        except AppError as e:
-            if alarm:
-                raise_alarm(self.logger, str(e), e)
-            result.error = e
-        except ValidationError as e:
-            if alarm:
-                raise_alarm(self.logger, 'State ValidationError, possible corruption', e)
-            result.error = e
-        except Exception as e:  # noqa: BLE001
-            if alarm:
-                raise_alarm(self.logger, f'Unhandled exception {e.__class__.__name__}', e)
-            result.error = e
-        finally:
-            self._lock.release()
+            except AppError as e:
+                if alarm:
+                    raise_alarm(self.logger, str(e), e)
+                result.error = e
+            except ValidationError as e:
+                if alarm:
+                    raise_alarm(self.logger, 'State ValidationError, possible corruption', e)
+                result.error = e
+            except Exception as e:  # noqa: BLE001
+                if alarm:
+                    raise_alarm(self.logger, f'Unhandled exception {e.__class__.__name__}', e)
+                result.error = e
 
         return result
 

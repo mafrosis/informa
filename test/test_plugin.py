@@ -515,6 +515,49 @@ class TestConcurrentExecution:
         assert not worker.is_alive()
 
 
+class TestExecutionGuard:
+    '''InformaPlugin.execute raises PluginAlreadyRunning through the same non-blocking guard
+    the direct state-writing CLI commands use
+
+    Fails without the shared guard: a busy-plugin execute either blocked, or used a lock
+    the CLI commands did not share.
+    '''
+
+    def test_execute_raises_through_guard_while_lock_held(self, test_plugin, temp_state_dir):
+        test_plugin._lock.acquire()
+        try:
+            with patch.object(test_plugin, 'load_state') as mock_load:
+                with pytest.raises(PluginAlreadyRunning, match='already running'):
+                    test_plugin.execute()
+
+            mock_load.assert_not_called()
+            assert test_plugin._lock.locked()
+        finally:
+            test_plugin._lock.release()
+
+    def test_guard_is_releasable_after_exception_in_body(self, test_plugin, temp_state_dir):
+        '''A body that raises releases the lock for the next writer
+
+        Fails without the guard's finally-release: one failed execution wedges the
+        plugin until the process restarts.
+        '''
+
+        def main_func(state: StateBase) -> int:
+            raise RuntimeError('kaboom')
+
+        with patch.object(test_plugin, 'main_func', main_func):
+            with patch.object(test_plugin, 'config_cls', None):
+                with patch('informa.lib.plugin.raise_alarm'):
+                    test_plugin.execute()
+
+        def recovery_func(state: StateBase) -> int:
+            return 1
+
+        with patch.object(test_plugin, 'main_func', recovery_func):
+            with patch.object(test_plugin, 'config_cls', None):
+                assert test_plugin.execute().count == 1
+
+
 class TestMqttDurability:
     '''MQTT publication is best-effort and bounded; state persists first
 

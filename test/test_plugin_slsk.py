@@ -1,4 +1,5 @@
 import os
+import pathlib
 import tempfile
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -10,6 +11,7 @@ import polars as pl
 import pytest
 from zoneinfo import ZoneInfo
 
+from informa.exceptions import PluginAlreadyRunning
 from informa.lib.plugin import InformaPlugin
 from informa.plugins import slsk
 
@@ -262,6 +264,60 @@ class TestApiCallsLeaveRequestsCaBundle:
 
         assert observed['during_call'] == 'sentinel-bundle'
         assert os.environ['REQUESTS_CA_BUNDLE'] == 'sentinel-bundle'
+
+
+class TestExecutionGuardBlocksDirectWriters:
+    '''Direct state-writing slsk commands refuse a busy plugin before any side effect
+
+    Fails without the execution_guard contract: the command's load–modify–write ran
+    concurrently with a scheduled execute, so an older loaded state overwrote the
+    scheduled run, and two same-plugin writers raced write_state's fixed temporary file.
+    '''
+
+    @pytest.fixture
+    def locked_plugin(self, slsk_plugin):
+        slsk_plugin._lock.acquire()
+        yield slsk_plugin
+        # The failed command must not have released the original owner's lock
+        assert slsk_plugin._lock.locked()
+        slsk_plugin._lock.release()
+
+    def _refuses(self, locked_plugin, command, *args):
+        state_file = pathlib.Path(os.environ['STATE_DIR']) / f'{locked_plugin.name}.json'
+        state_file.write_text('{"last_run": null, "last_count": 3}')
+
+        with patch.object(locked_plugin, 'load_state') as mock_load:
+            with pytest.raises(PluginAlreadyRunning):
+                invoke(command, locked_plugin, *args)
+
+        mock_load.assert_not_called()
+        assert state_file.read_text() == '{"last_run": null, "last_count": 3}'
+
+    def test_remove_completed_refuses_busy_plugin(self, locked_plugin):
+        self._refuses(locked_plugin, slsk.remove_completed, 'u', 'a')
+
+    def test_rename_user_refuses_busy_plugin(self, locked_plugin):
+        self._refuses(locked_plugin, slsk.rename_user, 'u', 'v')
+
+    def test_rename_user_pattern_refuses_busy_plugin(self, locked_plugin):
+        self._refuses(locked_plugin, slsk.rename_user_pattern, 'u', 'old', 'new')
+
+    def test_delete_cache_refuses_busy_plugin(self, locked_plugin):
+        self._refuses(locked_plugin, slsk.delete_cache, 'u')
+
+    def test_verify_completed_refuses_busy_plugin(self, locked_plugin):
+        self._refuses(locked_plugin, slsk.verify_completed, 'u', 'pat', pathlib.Path('/tmp/dl'), False)
+
+    def test_verify_completed_dry_run_proceeds_while_busy(self, locked_plugin, tmp_path, capsys):
+        '''The read-only dry run keeps working while the plugin is busy'''
+        feather = tmp_path / 'u.feather'
+        df = pl.DataFrame({'dir_path': ['C:/m/A'], 'folder_name': ['Album'], 'files': ['[]']})
+        df.write_ipc(feather)
+        write_state(locked_plugin, {'u': slsk.User('u', cached_path=str(feather))}, {})
+
+        invoke(slsk.verify_completed, locked_plugin, 'u', 'pat', tmp_path, True)
+
+        assert 'DRY RUN' in capsys.readouterr().out
 
 
 class TestFetchUserFileListing:

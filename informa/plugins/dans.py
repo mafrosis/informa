@@ -236,16 +236,19 @@ def stats(plugin: InformaPlugin):
 @click.option('--fix', is_flag=True, default=False)
 def validate(plugin: InformaPlugin, fix: bool):
     'Validate and fix state'
-    state = cast('State', plugin.load_state())
+    # Only a fixing run writes state; a plain validation discards its in-memory
+    # edits and stays unlocked
+    with plugin.execution_guard() if fix else contextlib.nullcontext():
+        state = cast('State', plugin.load_state())
 
-    for entry in state.history:
-        init = entry.price
-        entry.price = decimal.Decimal(f'{entry.price:0.2f}')
-        if init != entry.price:
-            print(entry.product.name, init, entry.price)
+        for entry in state.history:
+            init = entry.price
+            entry.price = decimal.Decimal(f'{entry.price:0.2f}')
+            if init != entry.price:
+                print(entry.product.name, init, entry.price)
 
-    if fix:
-        plugin.write_state(state)
+        if fix:
+            plugin.write_state(state)
 
 
 @cli.command
@@ -256,7 +259,8 @@ def delete(plugin: InformaPlugin, product_name: str):
     \b
     PRODUCT_NAME: Product name shown in stats command
     '''
-    state = cast('State', plugin.load_state())
+    with plugin.execution_guard():
+        state = cast('State', plugin.load_state())
 
-    state.history = [entry for entry in state.history if entry.product.name != product_name]
-    plugin.write_state(state)
+        state.history = [entry for entry in state.history if entry.product.name != product_name]
+        plugin.write_state(state)

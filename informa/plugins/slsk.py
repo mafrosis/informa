@@ -1,3 +1,4 @@
+import contextlib
 import datetime
 import json
 import logging
@@ -305,31 +306,32 @@ def remove_completed(plugin: InformaPlugin, user: str, album: str):
     Raises:
         ClickException: If the user, user's completed list, or album is not found
     '''
-    state = cast('State', plugin.load_state())
+    with plugin.execution_guard():
+        state = cast('State', plugin.load_state())
 
-    if user not in state.users:
-        raise click.ClickException(f'Unknown user: {user}')
+        if user not in state.users:
+            raise click.ClickException(f'Unknown user: {user}')
 
-    if user not in state.completed or not state.completed[user]:
-        raise click.ClickException(f'User {user} has no completed albums')
+        if user not in state.completed or not state.completed[user]:
+            raise click.ClickException(f'User {user} has no completed albums')
 
-    # Find whichever pattern list holds the album
-    matches = [(pattern, albums) for pattern, albums in state.completed[user].items() if album in albums]
-    if not matches:
-        raise click.ClickException(f'Album {album} not found in completed list for {user}')
+        # Find whichever pattern list holds the album
+        matches = [(pattern, albums) for pattern, albums in state.completed[user].items() if album in albums]
+        if not matches:
+            raise click.ClickException(f'Album {album} not found in completed list for {user}')
 
-    pattern, albums = matches[0]
-    albums.remove(album)
+        pattern, albums = matches[0]
+        albums.remove(album)
 
-    # Remove empty pattern, then user entry if no completed albums remain
-    if not albums:
-        del state.completed[user][pattern]
-    if not state.completed[user]:
-        del state.completed[user]
+        # Remove empty pattern, then user entry if no completed albums remain
+        if not albums:
+            del state.completed[user][pattern]
+        if not state.completed[user]:
+            del state.completed[user]
 
-    # Persist changes
-    plugin.write_state(state)
-    click.echo(f'Removed {album} from {user}\'s completed list')
+        # Persist changes
+        plugin.write_state(state)
+        click.echo(f'Removed {album} from {user}\'s completed list')
 
 
 @cli.command
@@ -346,27 +348,28 @@ def rename_user(plugin: InformaPlugin, old_username: str, new_username: str):
     Raises:
         ClickException: If the old user is not found, or the new name already exists
     '''
-    state = cast('State', plugin.load_state())
+    with plugin.execution_guard():
+        state = cast('State', plugin.load_state())
 
-    if old_username not in state.users:
-        raise click.ClickException(f'Unknown user: {old_username}')
-    if new_username in state.users:
-        raise click.ClickException(f'Username already exists: {new_username}')
+        if old_username not in state.users:
+            raise click.ClickException(f'Unknown user: {old_username}')
+        if new_username in state.users:
+            raise click.ClickException(f'Username already exists: {new_username}')
 
-    # Rename the user, and clear the cached path
-    user_obj = state.users.pop(old_username)
-    user_obj.username = new_username
-    user_obj.cached_path = None
-    user_obj.date_fetched = None
-    state.users[new_username] = user_obj
+        # Rename the user, and clear the cached path
+        user_obj = state.users.pop(old_username)
+        user_obj.username = new_username
+        user_obj.cached_path = None
+        user_obj.date_fetched = None
+        state.users[new_username] = user_obj
 
-    # Update completed dict
-    if old_username in state.completed:
-        state.completed[new_username] = state.completed.pop(old_username)
+        # Update completed dict
+        if old_username in state.completed:
+            state.completed[new_username] = state.completed.pop(old_username)
 
-    # Persist changes
-    plugin.write_state(state)
-    click.echo(f'Renamed {old_username} to {new_username}')
+        # Persist changes
+        plugin.write_state(state)
+        click.echo(f'Renamed {old_username} to {new_username}')
 
 
 @cli.command
@@ -385,25 +388,26 @@ def rename_user_pattern(plugin: InformaPlugin, username: str, old_pattern: str, 
     Raises:
         ClickException: If the user has no completed albums, or the pattern is invalid
     '''
-    state = cast('State', plugin.load_state())
-    if username not in state.completed or not state.completed[username]:
-        raise click.ClickException(f'No completed albums found for {username}')
+    with plugin.execution_guard():
+        state = cast('State', plugin.load_state())
+        if username not in state.completed or not state.completed[username]:
+            raise click.ClickException(f'No completed albums found for {username}')
 
-    if old_pattern not in state.completed[username]:
-        click.echo(f'Valid patterns for {username}:')
-        for pat in state.completed[username]:
-            click.echo(f' - {pat}')
-        raise click.ClickException('Invalid pattern supplied')
+        if old_pattern not in state.completed[username]:
+            click.echo(f'Valid patterns for {username}:')
+            for pat in state.completed[username]:
+                click.echo(f' - {pat}')
+            raise click.ClickException('Invalid pattern supplied')
 
-    if new_pattern in state.completed[username]:
-        raise click.ClickException(f'Pattern already exists: {new_pattern}')
+        if new_pattern in state.completed[username]:
+            raise click.ClickException(f'Pattern already exists: {new_pattern}')
 
-    # Move the completed albums for old_pattern to new_pattern for this user
-    state.completed[username][new_pattern] = state.completed[username].pop(old_pattern)
+        # Move the completed albums for old_pattern to new_pattern for this user
+        state.completed[username][new_pattern] = state.completed[username].pop(old_pattern)
 
-    # Persist changes
-    plugin.write_state(state)
-    click.echo(f'Renamed {old_pattern} to {new_pattern} for {username}')
+        # Persist changes
+        plugin.write_state(state)
+        click.echo(f'Renamed {old_pattern} to {new_pattern} for {username}')
 
 
 @cli.command
@@ -433,25 +437,26 @@ def delete_cache(plugin: InformaPlugin, username: str):
     Raises:
         ClickException: If the user is unknown, or no cached file exists
     '''
-    state = cast('State', plugin.load_state())
-    if username not in state.users:
-        raise click.ClickException(f'Unknown user: {username}')
+    with plugin.execution_guard():
+        state = cast('State', plugin.load_state())
+        if username not in state.users:
+            raise click.ClickException(f'Unknown user: {username}')
 
-    user = state.users[username]
-    if not user.cached_path or not pathlib.Path(user.cached_path).exists():
-        raise click.ClickException(f'No cached file found for {username}')
+        user = state.users[username]
+        if not user.cached_path or not pathlib.Path(user.cached_path).exists():
+            raise click.ClickException(f'No cached file found for {username}')
 
-    # Delete the cached feather file
-    cached_file = pathlib.Path(user.cached_path)
-    cached_file.unlink()
+        # Delete the cached feather file
+        cached_file = pathlib.Path(user.cached_path)
+        cached_file.unlink()
 
-    # Clear cache metadata in state
-    user.cached_path = None
-    user.date_fetched = None
+        # Clear cache metadata in state
+        user.cached_path = None
+        user.date_fetched = None
 
-    # Persist changes
-    plugin.write_state(state)
-    click.echo(f'Deleted cache for {username}')
+        # Persist changes
+        plugin.write_state(state)
+        click.echo(f'Deleted cache for {username}')
 
 
 @cli.command
@@ -472,93 +477,98 @@ def verify_completed(plugin: InformaPlugin, username: str, pattern: str, directo
     Raises:
         ClickException: If the user is unknown
     '''
-    state = cast('State', plugin.load_state())
+    # A dry run writes nothing and stays unlocked; the mutating run shares the
+    # plugin's execution lock across its complete load-verify-write sequence
+    guard = plugin.execution_guard() if not dry_run else contextlib.nullcontext()
 
-    # Ensure user exists in state
-    if username not in state.users:
-        raise click.ClickException(f'Unknown user: {username}')
+    with guard:
+        state = cast('State', plugin.load_state())
 
-    # Initialize completed structure if needed
-    if username not in state.completed:
-        state.completed[username] = {}
-    if pattern not in state.completed[username]:
-        state.completed[username][pattern] = []
+        # Ensure user exists in state
+        if username not in state.users:
+            raise click.ClickException(f'Unknown user: {username}')
 
-    # Filter the user's library for albums matching pattern
-    df = pl.read_ipc(cast('str', state.users[username].cached_path))
-    df = df.filter(pl.col('dir_path').str.contains(pattern))
+        # Initialize completed structure if needed
+        if username not in state.completed:
+            state.completed[username] = {}
+        if pattern not in state.completed[username]:
+            state.completed[username][pattern] = []
 
-    # Track missing and found albums
-    missing = set()
-    found_on_disk = set()
+        # Filter the user's library for albums matching pattern
+        df = pl.read_ipc(cast('str', state.users[username].cached_path))
+        df = df.filter(pl.col('dir_path').str.contains(pattern))
 
-    # Check albums in state that are missing from disk
-    for album in state.completed[username][pattern]:
-        album_rows = df.filter(pl.col('folder_name') == album)
-        if album_rows.is_empty():
-            # Album not in user's library anymore
-            missing.add(album)
-            continue
+        # Track missing and found albums
+        missing = set()
+        found_on_disk = set()
 
-        files = json.loads(album_rows['files'][0])
-
-        for fn in [pathlib.Path(f['filename']).name for f in files]:
-            if not (directory / album / fn).exists():
+        # Check albums in state that are missing from disk
+        for album in state.completed[username][pattern]:
+            album_rows = df.filter(pl.col('folder_name') == album)
+            if album_rows.is_empty():
+                # Album not in user's library anymore
                 missing.add(album)
-                break
+                continue
 
-    # Check for albums on disk that are not in state
-    current_completed = set(state.completed[username][pattern])
-    all_albums_in_library = set(df['folder_name'].unique().to_list())
+            files = json.loads(album_rows['files'][0])
 
-    for album in all_albums_in_library:
-        if album in current_completed:
-            continue
+            for fn in [pathlib.Path(f['filename']).name for f in files]:
+                if not (directory / album / fn).exists():
+                    missing.add(album)
+                    break
 
-        # Check if this album exists fully on disk
-        album_dir = directory / album
-        if not album_dir.exists():
-            continue
+        # Check for albums on disk that are not in state
+        current_completed = set(state.completed[username][pattern])
+        all_albums_in_library = set(df['folder_name'].unique().to_list())
 
-        files = json.loads(df.filter(pl.col('folder_name') == album)['files'][0])
-        all_files_present = all((directory / album / pathlib.Path(f['filename']).name).exists() for f in files)
+        for album in all_albums_in_library:
+            if album in current_completed:
+                continue
 
-        if all_files_present:
-            found_on_disk.add(album)
+            # Check if this album exists fully on disk
+            album_dir = directory / album
+            if not album_dir.exists():
+                continue
 
-    # Display summary
-    click.echo(
-        f"{'DRY RUN -- ' if dry_run else ''}Total in state: {len(state.completed[username][pattern])}, "
-        f'Missing: {len(missing)}, Found on disk: {len(found_on_disk)}'
-    )
+            files = json.loads(df.filter(pl.col('folder_name') == album)['files'][0])
+            all_files_present = all((directory / album / pathlib.Path(f['filename']).name).exists() for f in files)
 
-    if dry_run and missing:
-        click.echo('Missing albums:')
-        for album in sorted(missing):
-            click.echo(f'  {album}')
+            if all_files_present:
+                found_on_disk.add(album)
 
-    if not dry_run and (missing or found_on_disk):
-        # Remove missing albums
-        if missing:
-            state.completed[username][pattern] = list(set(state.completed[username][pattern]) - missing)
+        # Display summary
+        click.echo(
+            f"{'DRY RUN -- ' if dry_run else ''}Total in state: {len(state.completed[username][pattern])}, "
+            f'Missing: {len(missing)}, Found on disk: {len(found_on_disk)}'
+        )
 
-        # Add found albums
-        if found_on_disk:
-            state.completed[username][pattern].extend(list(found_on_disk))
-
-        # Clean up empty pattern
-        if not state.completed[username][pattern]:
-            del state.completed[username][pattern]
-
-        # Persist changes
-        plugin.write_state(state)
-
-        if missing:
-            click.echo('Removed missing albums:')
+        if dry_run and missing:
+            click.echo('Missing albums:')
             for album in sorted(missing):
                 click.echo(f'  {album}')
 
-        if found_on_disk:
-            click.echo('Added albums found on disk:')
-            for album in sorted(found_on_disk):
-                click.echo(f'  {album}')
+        if not dry_run and (missing or found_on_disk):
+            # Remove missing albums
+            if missing:
+                state.completed[username][pattern] = list(set(state.completed[username][pattern]) - missing)
+
+            # Add found albums
+            if found_on_disk:
+                state.completed[username][pattern].extend(list(found_on_disk))
+
+            # Clean up empty pattern
+            if not state.completed[username][pattern]:
+                del state.completed[username][pattern]
+
+            # Persist changes
+            plugin.write_state(state)
+
+            if missing:
+                click.echo('Removed missing albums:')
+                for album in sorted(missing):
+                    click.echo(f'  {album}')
+
+            if found_on_disk:
+                click.echo('Added albums found on disk:')
+                for album in sorted(found_on_disk):
+                    click.echo(f'  {album}')

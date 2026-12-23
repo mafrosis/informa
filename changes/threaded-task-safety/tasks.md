@@ -20,25 +20,25 @@
   its row to `docs/decisions/README.md`
 - [x] 1.5 Mark record `0010` `Accepted (amended)` with an amendment block naming `0018`, update its
   index row, and confirm the record's other environment claims stand
-- [ ] 1.6 Run `{gate}` including `make typecheck`, and commit this group
+- [x] 1.6 Run `{gate}` including `make typecheck`, and commit this group
 
 ## 2. Serialise direct state writers with the plugin execution
 
-- [ ] 2.1 Add failing tests that each direct state-writing command raises
+- [x] 2.1 Add failing tests that each direct state-writing command raises
   `PluginAlreadyRunning` while the plugin's lock is held, before any state load or filesystem/network
   side effect, and leaves the original lock owner and state write untouched: `slsk.remove_completed`,
   `slsk.rename_user`, `slsk.rename_user_pattern`, `slsk.delete_cache`, `slsk.verify_completed`
   without `--dry-run`, `dans.validate` with `fix`, and `dans.delete`; confirm
   `slsk.verify_completed --dry-run` and `dans.validate` without `fix` still proceed
-- [ ] 2.2 Add regression tests that a second `InformaPlugin.execute` on a busy plugin still raises
+- [x] 2.2 Add regression tests that a second `InformaPlugin.execute` on a busy plugin still raises
   `PluginAlreadyRunning` through the same guard, and, using events plus a mocked rtorrent boundary,
   that the scheduled `f1torrents.add_torrents` task waits on the blocking `execution_lock` and
   completes after its owner releases
-- [ ] 2.3 Implement `InformaPlugin.execution_guard` as a non-blocking context manager raising
+- [x] 2.3 Implement `InformaPlugin.execution_guard` as a non-blocking context manager raising
   `PluginAlreadyRunning`, use it in `execute`, and acquire it at command entry before the first load
   or side effect whenever a command from 2.1 is mutating, holding it through the full write; confirm
   the tests from 2.1 and 2.2 pass
-- [ ] 2.4 Run `{gate}` including `make typecheck`, and commit this group
+- [x] 2.4 Run `{gate}` including `make typecheck`, and commit this group
 
 ## 3. Capture CLI stdout per request
 

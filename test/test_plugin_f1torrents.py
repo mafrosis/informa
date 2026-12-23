@@ -61,6 +61,67 @@ class TestRunMissingConfig:
                 assert f1torrents.run(plugin) is None
 
 
+class TestAddTorrentsWaitsOnExecutionLock:
+    '''f1torrents.add_torrents waits on the blocking execution_lock rather than refusing
+
+    Fails without the blocking-wait contract: a scheduled task whose state write may
+    wait for an in-flight run either raced it or skipped its write.
+
+    The negative wait is a bounded poll (not a sleep-based race): it asserts the worker
+    has not entered load_state while the owner still holds the lock.
+    '''
+
+    def test_add_torrents_waits_then_completes_after_owner_releases(self, tmp_path, monkeypatch):
+        monkeypatch.setenv('STATE_DIR', str(tmp_path))
+        plugin = InformaPlugin(f1torrents)
+        plugin.write_state(f1torrents.State(races={
+            'k': f1torrents.Download(key='k', title='Round 20', magnet='magnet:?xt=urn:btih:x&dn=Round.20'),
+        }))
+
+        owner_started = threading.Event()
+        owner_may_release = threading.Event()
+        worker_entered = threading.Event()
+        order: list[str] = []
+
+        def owner():
+            with plugin.execution_lock:
+                owner_started.set()
+                owner_may_release.wait(5)
+            order.append('owner_released')
+
+        owner_thread = threading.Thread(target=owner)
+        owner_thread.start()
+        assert owner_started.wait(5)
+
+        rt = Mock()
+        real_load_state = plugin.load_state
+
+        def load_state_side_effect():
+            order.append('load_state')
+            worker_entered.set()
+            return real_load_state()
+
+        rt.add_magnet.side_effect = lambda magnet: order.append('add_magnet')
+
+        with patch('informa.plugins.f1torrents.RTorrent', return_value=rt):
+            with patch('informa.plugins.f1torrents.mailgun.send'):
+                with patch.object(plugin, 'load_state', side_effect=load_state_side_effect):
+                    worker = threading.Thread(target=f1torrents.add_torrents, args=(plugin,))
+                    worker.start()
+
+                    # While the owner holds the lock, the worker must still be waiting
+                    assert not worker_entered.wait(0.2), 'add_torrents ran while the lock was held'
+
+                    owner_may_release.set()
+                    owner_thread.join(5)
+                    assert worker_entered.wait(5)
+                    worker.join(5)
+
+        assert not worker.is_alive()
+        assert order == ['owner_released', 'load_state', 'add_magnet']
+        assert plugin.load_state().races['k'].added_to_rtorrent is True
+
+
 class TestScgiTimeout:
     '''The SCGI transport bounds its socket waits
 
