@@ -2,8 +2,7 @@
  * Tests for the tasks-todo-sync plugin.
  *
  * This lives in `.opencode/tests/` rather than beside the plugin because opencode loads *every*
- * file under `.opencode/plugins/` as a plugin module at startup, and a test file exports no plugin
- * function.
+ * file under `.opencode/plugins/` as a plugin module at startup, and a test file exports no plugin.
  *
  * Run with `cd .opencode && bun test tests/`.
  *
@@ -17,7 +16,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { TasksTodoSync } from "../plugins/tasks-todo-sync.ts"
+import plugin from "../plugins/tasks-todo-sync.ts"
 
 const dir = mkdtempSync(join(tmpdir(), "tasks-todo-sync-"))
 const TASKS = join(dir, "tasks.md")
@@ -85,9 +84,9 @@ Prose mentioning - [ ] 9.9 mid-sentence must not count as a task.
 /** A sibling artifact that exists and carries task-shaped checkboxes. See the basename test. */
 writeFileSync(DESIGN, "# Design — fixture\n\n- [ ] 1.1 not a task list\n- [x] 9.9 nor this\n")
 
-type Todo = { id: string; content: string; status: string; priority: string }
+type Todo = { content: string; status: string }
 
-const todo = (content: string, status = "pending"): Todo => ({ id: content, content, status, priority: "medium" })
+const todo = (content: string, status = "pending"): Todo => ({ content, status })
 
 /** The mirror `wf-implement-change` step 3 seeds for this fixture when nothing has been done yet. */
 const seeded = () => [todo("1.1 done thing"), todo("1.2 another"), todo("1.3 pending"), todo("2.1 later"), todo("R1.4 fix")]
@@ -103,25 +102,32 @@ const inSync = () => [
 
 const UNCHANGED = "PATCH"
 
-/** run drives the hook over a stub client and reports the tool result the model would have seen. */
+type Hook = (event: any) => Promise<void>
+
+/** load runs the plugin's setup over a stub context, and returns the two hooks it registered. */
+async function load(directory = "/nowhere") {
+  const hooks: Record<string, Hook> = {}
+  const domain = { hook: async (name: string, hook: Hook) => void (hooks[name] = hook) }
+
+  await plugin.setup({ location: { directory }, tool: domain, session: domain } as never)
+
+  return { after: hooks["execute.after"]!, context: hooks["context"]! }
+}
+
+/** call reports one finished tool call to the plugin, and returns the result text the model would see. */
+async function call(after: Hook, tool: string, input: unknown, over: Record<string, unknown> = {}) {
+  const event = { tool, sessionID: "ses_1", input, status: "completed", result: { content: UNCHANGED }, ...over }
+  await after(event)
+
+  return event.result.content as string
+}
+
+/** run writes a todo list, then drives one edit, and reports the result text the model would have seen. */
 async function run(todos: Todo[], path = TASKS, tool = "edit") {
-  let queried = false
-  const client = {
-    session: {
-      todo: async () => {
-        queried = true
+  const { after } = await load()
+  await call(after, "todowrite", { todos })
 
-        return { data: todos }
-      },
-    },
-  }
-
-  const hooks = await TasksTodoSync({ client } as never)
-  const output = { title: "", output: UNCHANGED, metadata: {} }
-
-  await hooks["tool.execute.after"]!({ tool, sessionID: "ses_1", callID: "c1", args: { filePath: path } }, output)
-
-  return { text: output.output, queried }
+  return { text: await call(after, tool, { path }) }
 }
 
 describe("the drift it reports", () => {
@@ -190,13 +196,10 @@ describe("the silence, which is the whole design", () => {
    * Fails without the basename check — but only because design.md exists and carries checkboxes.
    * The first version of this test pointed at a path that did not exist, so it passed with the
    * guard removed: the read threw and the catch swallowed it. It was asserting the error handling,
-   * under the name of the scope check.
+   * under the name of the scope check. The todo has to disagree with design.md for the same reason.
    */
   test("a sibling artifact that merely looks like a task list", async () => {
-    const { text, queried } = await run(seeded(), DESIGN)
-
-    expect(text).toBe(UNCHANGED)
-    expect(queried).toBe(false)
+    expect((await run([todo("9.9 nor this")], DESIGN)).text).toBe(UNCHANGED)
   })
 
   // Fails without the try/catch: the read rejects and the unhandled rejection fails the edit that
@@ -204,33 +207,62 @@ describe("the silence, which is the whole design", () => {
   test("an unreadable file costs the reminder and nothing else", async () => {
     expect((await run(seeded(), join(dir, "absent", "tasks.md"))).text).toBe(UNCHANGED)
   })
+
+  // Fails without the status gate: a rejected todowrite replaces the list the session really has.
+  test("a failed call changes nothing", async () => {
+    const { after } = await load()
+    await call(after, "todowrite", { todos: inSync() })
+    await call(after, "todowrite", { todos: seeded() }, { status: "error" })
+
+    expect(await call(after, "edit", { path: TASKS })).toBe(UNCHANGED)
+  })
+})
+
+describe("how a tool names the file and returns its result", () => {
+  /*
+   * Fails without resolving against the project's directory: the server's own working directory is
+   * not the project's, the read throws, and the catch turns the plugin silent on every relative path.
+   */
+  test("a path relative to the project is resolved against it", async () => {
+    const { after } = await load(dir)
+    await call(after, "todowrite", { todos: [todo("1.1 done")] })
+
+    expect(await call(after, "edit", { path: "changes/mirror-fixture/tasks.md" })).toContain("todo still open: 1.1")
+  })
+
+  // Fails without "patch" in EDIT_TOOLS, or if its path is looked for in a `path` argument.
+  test("a patch names it in a header line", async () => {
+    const { after } = await load(dir)
+    await call(after, "todowrite", { todos: [todo("1.1 done")] })
+    const patchText = "*** Begin Patch\n*** Update File: changes/mirror-fixture/tasks.md\n@@\n-a\n+b\n*** End Patch"
+
+    expect(await call(after, "patch", { patchText })).toContain("todo still open: 1.1")
+  })
+
+  // Fails if the report is concatenated onto a list of content parts: the model sees "[object Object]".
+  test("a result made of parts gains a part and keeps the others", async () => {
+    const { after } = await load()
+    await call(after, "todowrite", { todos: seeded() })
+    const parts = [{ type: "text", text: UNCHANGED }]
+    const content = (await call(after, "edit", { path: TASKS }, { result: { content: parts } })) as unknown as typeof parts
+
+    expect(content).toHaveLength(2)
+    expect(content[0]).toEqual(parts[0]!)
+    expect(content[1]!.text).toContain("todo still open: 1.1, 1.2")
+  })
 })
 
 /**
  * runSkill drives the skill-load hook and reports the skill text the model would have seen.
  *
- * `wf-implement-change` is the default name because it is the skill whose failure prompted this:
- * a session that loads it and starts on the previous session's list.
+ * `wf-implement-change` is the default because it is the skill whose failure prompted this: a
+ * session that loads it and starts on the previous session's list.
  */
-async function runSkill(todos: Todo[], name = "wf-implement-change", throws = false) {
-  let queried = false
-  const client = {
-    session: {
-      todo: async () => {
-        queried = true
-        if (throws) throw new Error("no todo endpoint")
+async function runSkill(todos: Todo[], id = "wf-implement-change") {
+  const { after } = await load()
+  await call(after, "todowrite", { todos })
 
-        return { data: todos }
-      },
-    },
-  }
-
-  const hooks = await TasksTodoSync({ client } as never)
-  const output = { title: "", output: UNCHANGED, metadata: {} }
-
-  await hooks["tool.execute.after"]!({ tool: "skill", sessionID: "ses_1", callID: "c1", args: { name } }, output)
-
-  return { text: output.output, queried }
+  return { text: await call(after, "skill", { id }) }
 }
 
 describe("the list it states when a workflow skill loads", () => {
@@ -254,21 +286,32 @@ describe("the list it states when a workflow skill loads", () => {
    * and lets the reader judge.
    */
   test("an empty list is stated as empty rather than passed over", async () => {
-    const { text, queried } = await runSkill([])
-
-    expect(text).not.toBe(UNCHANGED)
-    expect(text).toContain("empty")
-    expect(queried).toBe(true)
+    expect((await runSkill([])).text).toContain("empty")
   })
 
-  // Fails without the WORKFLOW_SKILL prefix test — and the `queried` assertion is the half that
-  // matters: ordering the guard after the lookup would still append nothing while costing an
-  // HTTP call on every unrelated skill load.
-  test("a skill outside the workflow is not a workflow skill", async () => {
-    const { text, queried } = await runSkill(inSync(), "ast-grep")
+  /*
+   * A stage is a fresh session, so this is the ordinary case: nothing written yet, and the tool there
+   * to write it with. Fails without the `TODO_TOOL in event.tools` fallback, which is also what tells
+   * it apart from the session below.
+   */
+  test("a session that has written no list yet is told it is empty", async () => {
+    const { after, context } = await load()
+    await context({ sessionID: "ses_1", messages: [], tools: { todowrite: {} } })
 
-    expect(text).toBe(UNCHANGED)
-    expect(queried).toBe(false)
+    expect(await call(after, "skill", { id: "wf-implement-change" })).toContain("empty")
+  })
+
+  // Fails if a session with todos switched off is treated as having an empty list.
+  test("a session with no todowrite is told nothing", async () => {
+    const { after, context } = await load()
+    await context({ sessionID: "ses_1", messages: [], tools: {} })
+
+    expect(await call(after, "skill", { id: "wf-implement-change" })).toBe(UNCHANGED)
+  })
+
+  // Fails without the WORKFLOW_SKILL prefix test.
+  test("a skill outside the workflow is not a workflow skill", async () => {
+    expect((await runSkill(inSync(), "ast-grep")).text).toBe(UNCHANGED)
   })
 
   /*
@@ -284,12 +327,6 @@ describe("the list it states when a workflow skill loads", () => {
 
     expect(text).toContain("Write the plugin")
     expect(text).toContain("Verify it")
-  })
-
-  // Fails without the skill branch's own try/catch: the rejection propagates and the skill load
-  // fails, costing the model the instructions it just asked for.
-  test("a failing todo lookup costs the report and not the skill", async () => {
-    expect((await runSkill(inSync(), "wf-implement-change", true)).text).toBe(UNCHANGED)
   })
 
   // Fails without the prefix anchor (`/^wf-/` → `/wf-/`): a skill merely containing the prefix
@@ -360,73 +397,44 @@ describe("a full-sized task list", () => {
   })
 })
 
-/**
- * The single pre-joined element `LLMRequestPrep.prepare` hands the hook. Observed on 115 of 115
- * requests in a probe run, so a test that starts from an empty array would be testing
- * a shape the hook is never given.
- */
-const PRE_JOINED = "You are OpenCode. <env>...</env>"
+/** The conversation as it stands before the plugin sees it. */
+const PROMPT = { role: "user", content: [{ type: "text", text: "implement it" }] }
+
+/** One earlier `todowrite`, as a resumed conversation carries it. */
+const wrote = (todos: Todo[]) => ({
+  role: "assistant",
+  content: [{ type: "tool-call", id: "c", name: "todowrite", input: { todos } }],
+})
 
 /**
- * driver builds one plugin instance and exposes the three ways a session reaches it: a tool call
- * that may carry a candidate path, a `todo.updated` event, and an LLM request.
+ * driver builds one plugin instance and exposes the ways a session reaches it: a tool call that may
+ * carry a candidate path, a `todowrite`, and a model request.
  *
- * One instance per driver matters — the session cache lives inside the plugin factory, so sharing
- * an instance across tests would let one test's session leak into the next.
+ * One instance per driver matters — the session cache lives inside `setup`, so sharing an instance
+ * across tests would let one test's session leak into the next.
  */
-async function driver(seed: Todo[] = [], seedThrows = false) {
-  let queries = 0
-  const client = {
-    session: {
-      todo: async () => {
-        queries++
-        if (seedThrows) throw new Error("no todo endpoint")
-
-        return { data: seed }
-      },
-    },
-  }
-
-  const hooks = await TasksTodoSync({ client } as never)
+async function driver() {
+  const { after, context } = await load()
 
   return {
-    queries: () => queries,
-
     /** A tool call the session made, from which a candidate `tasks.md` path may be recorded. */
-    saw: (tool: string, args: unknown, id = "ses_1") =>
-      hooks["tool.execute.after"]!(
-        { tool, sessionID: id, callID: "c", args } as never,
-        { title: "", output: "", metadata: {} },
-      ),
+    saw: (tool: string, input: unknown, id = "ses_1") => call(after, tool, input, { sessionID: id }),
 
-    /** The harness telling the plugin this session's list changed. */
-    updated: (todos: Todo[], id = "ses_1") =>
-      hooks["event"]!({ event: { type: "todo.updated", properties: { sessionID: id, todos } } } as never),
+    /** The session writing its list. */
+    updated: (todos: Todo[], id = "ses_1") => call(after, "todowrite", { todos }, { sessionID: id }),
 
-    /** Any other event the harness publishes. Most carry a `sessionID` and no todos at all. */
-    emit: (type: string, properties: Record<string, unknown>) =>
-      hooks["event"]!({ event: { type, properties } } as never),
+    /** One model request. Returns the text of whatever the plugin added after the conversation. */
+    request: async (id = "ses_1", history: unknown[] = [PROMPT]) => {
+      const system = [{ type: "text", text: "You are OpenCode." }]
+      const event = { sessionID: id, system: [...system], messages: [...history], tools: { todowrite: {} } }
+      await context(event)
 
-    /** One LLM request. Returns the system array the model would have been sent. */
-    request: async (id = "ses_1") => {
-      const system = [PRE_JOINED]
-      await hooks["experimental.chat.system.transform"]!({ sessionID: id, model: {} as never }, { system })
+      // Every request in this suite checks what the prompt cache depends on: the system prompt and
+      // the conversation so far are untouched, and anything added comes after them.
+      expect(event.system).toEqual(system)
+      expect(event.messages.slice(0, history.length)).toEqual(history)
 
-      return system
-    },
-
-    /**
-     * One LLM request with no session at all, as `Agent.generate` makes.
-     *
-     * A separate method rather than `request(undefined)`, because a default parameter treats an
-     * explicit `undefined` as absent and substitutes the default — so `request(undefined)` silently
-     * ran as `ses_1` and the test passed while exercising the opposite of its name.
-     */
-    requestWithoutSession: async () => {
-      const system = [PRE_JOINED]
-      await hooks["experimental.chat.system.transform"]!({ model: {} as never } as never, { system })
-
-      return system
+      return event.messages.slice(history.length).map((m) => (m as typeof PROMPT).content[0]!.text)
     },
   }
 }
@@ -435,74 +443,53 @@ async function driver(seed: Todo[] = [], seedThrows = false) {
 const agreeing = () => [todo("1.1 done", "completed"), todo("1.2 pending"), todo("2.1 later")]
 
 describe("the drift it restates on every request", () => {
-  // Fails without the event hook: the session's todos are never cached, the lazy seed returns the
-  // empty default, and the labelled-mirror gate stops it before any comparison.
-  test("the cache is fed by todo.updated and keyed by session", async () => {
-    const d = await driver([])
+  // Fails without the todowrite branch, or if the cache is not keyed by session.
+  test("the cache is fed by todowrite and keyed by session", async () => {
+    const d = await driver()
     await d.updated([todo("1.1 done"), todo("1.2 pending"), todo("2.1 later")])
-    await d.saw("read", { filePath: ACTIVE })
-    await d.saw("read", { filePath: ACTIVE }, "ses_2")
+    await d.saw("read", { path: ACTIVE })
+    await d.saw("read", { path: ACTIVE }, "ses_2")
 
     expect((await d.request("ses_1")).join("\n")).toContain("1.1")
-    // ses_2 was never published to, so its lookup falls to the seed, which is empty.
-    expect(await d.request("ses_2")).toEqual([PRE_JOINED])
+    // ses_2 never wrote a list.
+    expect(await d.request("ses_2")).toEqual([])
   })
 
   /*
-   * Fails without the `seeded` flag: seeding on every request instead of once turns a per-request
-   * hook into a per-request HTTP call, in every session, for the life of the process.
+   * Fails without reading the conversation: after a restart the plugin has seen no todowrite, so a
+   * resumed session is silent however wrong its list is. Fails too if the first call is taken
+   * instead of the last.
    */
-  test("a session the plugin never saw created is seeded exactly once", async () => {
-    const d = await driver([todo("1.1 done"), todo("1.2 pending"), todo("2.1 later")])
-    await d.saw("read", { filePath: ACTIVE })
+  test("a resumed session's list comes from its conversation, latest first", async () => {
+    const d = await driver()
+    await d.saw("read", { path: ACTIVE })
+    const stale = [todo("1.1 done"), todo("1.2 pending"), todo("2.1 later")]
 
-    expect((await d.request()).join("\n")).toContain("1.1")
-    expect((await d.request()).join("\n")).toContain("1.1")
-    expect(d.queries()).toBe(1)
+    expect((await d.request("ses_1", [PROMPT, wrote(agreeing()), wrote(stale)])).join("\n")).toContain("1.1")
   })
 
-  /*
-   * Fails without the event-type gate: `// if (event.type !== "todo.updated") return`, and the
-   * suite stays green without it — which is why this test exists.
-   *
-   * The gate is not a filter for tidiness. Most published events carry a `sessionID` and no todos
-   * — `session.diff`, `session.status`, `message.updated`, `permission.asked`. Without the gate
-   * one of those destructures `todos` as `undefined` and stores it against the *real* session with
-   * `seeded = true`, so the next request calls `mirrored(undefined)`, throws inside the transform
-   * hook's try, and is swallowed. `seeded` is already true, so nothing ever re-fetches: the
-   * session goes permanently silent for the rest of the process, with a green suite.
-   *
-   * That is the failure this plugin exists to prevent — drift persisting across several requests
-   * with no report — reachable from the first unrelated event any session publishes.
-   */
-  test("an event that is not todo.updated does not poison the cache", async () => {
-    const d = await driver([todo("1.1 done"), todo("1.2 pending"), todo("2.1 later")])
-    await d.saw("read", { filePath: ACTIVE })
-    await d.emit("session.diff", { sessionID: "ses_1", diff: [] })
+  // Fails if the conversation is read on every request: a list written since is overruled by an older
+  // one, or lost when compaction drops the call that wrote it.
+  test("a list this plugin saw written is not overruled by the conversation", async () => {
+    const d = await driver()
+    await d.updated(agreeing())
+    await d.saw("read", { path: ACTIVE })
 
-    expect((await d.request()).join("\n")).toContain("todo still open: 1.1")
+    expect(await d.request("ses_1", [PROMPT, wrote([todo("1.1 done")])])).toEqual([])
   })
 
-  /*
-   * `typeof text !== "string"` in recordCandidate is a **narrowing, not a guard**, and this test
-   * pins the behaviour rather than proving the line.
-   *
-   * The try wrapping the hook body subsumes it: without the line, `text.match` throws on a
-   * non-string, the throw is swallowed, and the outcome is identical — no candidate recorded, no
-   * report — so no test can fail without the line. It stays because
-   * `candidate` takes a `string`, and it is documented here rather than defended by a vacuous
-   * assertion. Same treatment as the `sessionID` narrowing in the transform hook.
-   */
+  // Fails without the string check in `argument`, together with the try: the scraper throws on a
+  // number and the tool call fails with it. Either one alone hides the loss of the other.
   test("a non-string path argument is ignored rather than thrown on", async () => {
     const d = await driver()
     await d.updated(agreeing())
 
-    await expect(d.saw("read", { filePath: 123 })).resolves.toBeUndefined()
+    expect(await d.saw("read", { path: 123 })).toBe(UNCHANGED)
   })
 
   /*
    * Fails without `if (!found) return undefined` in candidate: `String.match` answers null when
-   * nothing matches, `null.reverse()` throws, and since the scraper is the first statement inside
+   * nothing matches, `null.reverse()` throws, and since the scraper runs before the report inside
    * the hook's try that throw abandons the rest of the body — so the edit-time drift report is
    * silently suppressed for the very edit that caused the drift.
    *
@@ -513,16 +500,16 @@ describe("the drift it restates on every request", () => {
   test("an ordinary path records no candidate and does not suppress the edit-time report", async () => {
     const d = await driver()
     await d.updated(agreeing())
-    await expect(d.saw("read", { filePath: "/Users/x/project/src/main.go" })).resolves.toBeUndefined()
+    expect(await d.saw("read", { path: "/Users/x/project/src/main.go" })).toBe(UNCHANGED)
 
     // No candidate was recorded, so the per-request hook stays silent...
-    expect(await d.request()).toEqual([PRE_JOINED])
+    expect(await d.request()).toEqual([])
     // ...and the edit-time hook still reports on a real task file.
     expect((await run(seeded(), TASKS)).text).toContain("ticked in the file, todo still open")
   })
 
   /*
-   * Fails without the SCAN_TOOLS restriction: any tool carrying a matching `filePath` sets the
+   * Fails without the SCANNED restriction: any tool carrying a matching `path` sets the
    * candidate. A `grep` or `glob` call is *searching for* a task file rather than handling one, so
    * letting it set the candidate points the comparison at a file the session never opened —
    * plausibly a different change's.
@@ -530,13 +517,13 @@ describe("the drift it restates on every request", () => {
   test("a tool outside the scanned set does not set the candidate", async () => {
     const d = await driver()
     await d.updated([todo("1.1 done"), todo("1.2 pending"), todo("2.1 later")])
-    await d.saw("grep", { filePath: ACTIVE })
+    await d.saw("grep", { path: ACTIVE })
 
-    expect(await d.request()).toEqual([PRE_JOINED])
+    expect(await d.request()).toEqual([])
   })
 
   /*
-   * Fails without the try wrapping recordCandidate: the throw escapes, this rejects, and the tool
+   * Fails without the try around the hook body: the throw escapes, this rejects, and the tool
    * call fails with it.
    *
    * A throwing property getter is the only way to reach a throw inside the scraper now that its two
@@ -545,12 +532,12 @@ describe("the drift it restates on every request", () => {
   test("a hostile argument costs the reminder and not the tool call", async () => {
     const d = await driver()
     const hostile = {
-      get filePath(): string {
+      get path(): string {
         throw new Error("boom")
       },
     }
 
-    await expect(d.saw("read", hostile)).resolves.toBeUndefined()
+    expect(await d.saw("read", hostile)).toBe(UNCHANGED)
   })
 
   // Fails without the labelled-mirror gate: an unrelated session's todos get compared to whatever
@@ -558,35 +545,28 @@ describe("the drift it restates on every request", () => {
   test("a session whose todos are not a task mirror is left alone", async () => {
     const d = await driver()
     await d.updated([todo("Write the plugin"), todo("Verify it")])
-    await d.saw("read", { filePath: ACTIVE })
+    await d.saw("read", { path: ACTIVE })
 
-    expect(await d.request()).toEqual([PRE_JOINED])
+    expect(await d.request()).toEqual([])
   })
 
-  /*
-   * Fails without the candidate-path gate — and `queries` is the assertion that makes it fail.
-   *
-   * The first version of this test published the todos by event and asserted only that nothing was
-   * appended. It passed with the gate removed: the read was reached with `undefined`, threw, and the
-   * catch swallowed it, so the test was asserting the error handling under the name of the gate.
-   * Driving the lazy seed instead makes the gate observable, because without it the session pays a
-   * GET to establish todos it can never report on.
-   */
-  test("labelled todos with no task file in hand say nothing, and cost no lookup", async () => {
-    const d = await driver(agreeing())
+  // Pins behaviour rather than a guard: with no path the read throws, and the catch says nothing too.
+  test("labelled todos with no task file in hand say nothing", async () => {
+    const d = await driver()
+    await d.updated([todo("1.1 done")])
 
-    expect(await d.request()).toEqual([PRE_JOINED])
-    expect(d.queries()).toBe(0)
+    expect(await d.request()).toEqual([])
   })
 
-  // Fails without `bash` in the tools scanned, or without scanning the command text rather than a
-  // filePath argument. wf-implement-change step 2 says "read all of them" without saying how, and
+  // Fails without `shell` in the tools scanned, or without scanning the command text rather than a
+  // path argument. wf-implement-change step 2 says "read all of them" without saying how, and
   // `cat changes/<name>/tasks.md` is a legal reading of that instruction.
   test.each([
-    ["read", { filePath: ACTIVE }],
-    ["edit", { filePath: ACTIVE }],
-    ["write", { filePath: ACTIVE }],
-    ["bash", { command: `sed -n '1,5p' ${ACTIVE}` }],
+    ["read", { path: ACTIVE }],
+    ["edit", { path: ACTIVE }],
+    ["write", { path: ACTIVE }],
+    ["patch", { patchText: `*** Update File: ${ACTIVE}` }],
+    ["shell", { command: `sed -n '1,5p' ${ACTIVE}` }],
   ])("a candidate path is recorded from %s", async (tool, args) => {
     const d = await driver()
     await d.updated([todo("1.1 done"), todo("1.2 pending"), todo("2.1 later")])
@@ -604,9 +584,9 @@ describe("the drift it restates on every request", () => {
   test("an archived task file is never a candidate", async () => {
     const d = await driver()
     await d.updated(agreeing())
-    await d.saw("read", { filePath: ARCHIVED })
+    await d.saw("read", { path: ARCHIVED })
 
-    expect(await d.request()).toEqual([PRE_JOINED])
+    expect(await d.request()).toEqual([])
   })
 
   /*
@@ -621,7 +601,7 @@ describe("the drift it restates on every request", () => {
   test("an active path is found behind an archived one in the same command", async () => {
     const d = await driver()
     await d.updated([todo("1.1 done"), todo("1.2 pending"), todo("2.1 later")])
-    await d.saw("bash", { command: `diff ${ACTIVE} ${ARCHIVED}` })
+    await d.saw("shell", { command: `diff ${ACTIVE} ${ARCHIVED}` })
 
     expect((await d.request()).join("\n")).toContain("todo still open: 1.1")
   })
@@ -631,43 +611,37 @@ describe("the drift it restates on every request", () => {
   test("an archived path does not displace an active one already seen", async () => {
     const d = await driver()
     await d.updated(agreeing())
-    await d.saw("read", { filePath: ACTIVE })
-    await d.saw("read", { filePath: ARCHIVED })
+    await d.saw("read", { path: ACTIVE })
+    await d.saw("read", { path: ARCHIVED })
 
     // Still agreeing with the ACTIVE fixture, so still silent. Against ARCHIVED it would report
     // 1.2 and 2.1 as stale.
-    expect(await d.request()).toEqual([PRE_JOINED])
+    expect(await d.request()).toEqual([])
   })
 
-  /*
-   * Fails without the `stale + absent + early === 0` short circuit. This is the property the
-   * prompt cache depends on: nothing pushed means the array is byte-identical to what it is today,
-   * so a correct session pays no cache prefix at all.
-   */
-  test("agreement leaves the system array untouched", async () => {
+  // Fails without the `stale + absent + early === 0` short circuit.
+  test("agreement adds nothing to the request", async () => {
     const d = await driver()
     await d.updated(agreeing())
-    await d.saw("read", { filePath: ACTIVE })
+    await d.saw("read", { path: ACTIVE })
 
-    const system = await d.request()
-    expect(system).toEqual([PRE_JOINED])
-    expect(system).toHaveLength(1)
+    expect(await d.request()).toEqual([])
   })
 
   // Fails without the push: the disagreement is computed and then dropped.
   test("a stale mirror is reported, and reported again on the next request", async () => {
     const d = await driver()
     await d.updated([todo("1.1 done"), todo("1.2 pending"), todo("2.1 later")])
-    await d.saw("read", { filePath: ACTIVE })
+    await d.saw("read", { path: ACTIVE })
 
     const first = await d.request()
-    expect(first).toHaveLength(2)
-    expect(first[1]).toContain("ticked in the file, todo still open: 1.1")
+    expect(first).toHaveLength(1)
+    expect(first[0]).toContain("ticked in the file, todo still open: 1.1")
 
     // Ignoring it is not a one-time decision — the obligation recurs until the list is fixed.
     const second = await d.request()
-    expect(second).toHaveLength(2)
-    expect(second[1]).toContain("1.1")
+    expect(second).toHaveLength(1)
+    expect(second[0]).toContain("1.1")
   })
 
   /*
@@ -684,24 +658,9 @@ describe("the drift it restates on every request", () => {
   test("the tick-then-todowrite window does report, by choice", async () => {
     const d = await driver()
     await d.updated([todo("1.1 done", "in_progress"), todo("1.2 pending"), todo("2.1 later")])
-    await d.saw("read", { filePath: ACTIVE })
+    await d.saw("read", { path: ACTIVE })
 
     expect((await d.request()).join("\n")).toContain("todo still open: 1.1")
-  })
-
-  /*
-   * `Agent.generate` triggers this hook with `{ model }` and no session, so this path is taken in
-   * practice. It is pinned as a behaviour rather than as a guard: the plugin has no separate
-   * no-session branch, because a request with no session can hold no recorded task file either, so
-   * the one path gate answers both. The comment on that gate records why splitting them would leave
-   * the second unprovable.
-   */
-  test("a request with no session says nothing", async () => {
-    const d = await driver(agreeing())
-    await d.saw("read", { filePath: ACTIVE })
-
-    expect(await d.requestWithoutSession()).toEqual([PRE_JOINED])
-    expect(d.queries()).toBe(0)
   })
 
   /*
@@ -712,9 +671,9 @@ describe("the drift it restates on every request", () => {
   test("a task file moved out from under the session says nothing", async () => {
     const d = await driver()
     await d.updated(agreeing())
-    await d.saw("read", { filePath: GONE })
+    await d.saw("read", { path: GONE })
 
-    expect(await d.request()).toEqual([PRE_JOINED])
+    expect(await d.request()).toEqual([])
   })
 
   /*
@@ -722,11 +681,10 @@ describe("the drift it restates on every request", () => {
    * edit-time hook can only spoil one edit; this one sits on every request in every session, so an
    * unhandled rejection breaks the conversation rather than the reminder.
    */
-  test("a throwing lookup costs the report and not the request", async () => {
-    const d = await driver([], true)
-    await d.saw("read", { filePath: ACTIVE })
+  test("a conversation it cannot read costs the report and not the request", async () => {
+    const { context } = await load()
 
-    expect(await d.request()).toEqual([PRE_JOINED])
+    await expect(context({ sessionID: "ses_1", messages: [null], tools: {} })).resolves.toBeUndefined()
   })
 
   // Fails if the two blocks are worded alike: a reader cannot tell which hook fired, and the two
@@ -734,11 +692,13 @@ describe("the drift it restates on every request", () => {
   test("its wording is distinguishable from the edit-time comment", async () => {
     const d = await driver()
     await d.updated([todo("1.1 done"), todo("1.2 pending"), todo("2.1 later")])
-    await d.saw("read", { filePath: ACTIVE })
+    await d.saw("read", { path: ACTIVE })
 
-    const block = (await d.request())[1]!
-    // The edit-time hook emits an HTML comment into a tool result; this is system-prompt text.
+    const block = (await d.request())[0]!
+    // The edit-time hook emits an HTML comment into a tool result; this is a message of its own.
     expect(block).not.toContain("<!--")
     expect(block).toContain("every request")
+    // It arrives in the user's role, so it has to say it is not the user.
+    expect(block).toContain("not a message from the user")
   })
 })

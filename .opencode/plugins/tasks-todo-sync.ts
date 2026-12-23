@@ -15,8 +15,11 @@
  *
  * # What it cannot do
  *
- * It cannot fix the drift. The SDK exposes `session.todo` as a GET and there is no write
- * endpoint, so only the model can author the todo list via `todowrite`.
+ * It cannot fix the drift. opencode keeps no todo list a plugin could write to: the list is whatever
+ * the model last passed to `todowrite`, so only the model can author it.
+ *
+ * Todos are off by default in opencode 2. Without `todowrite` there is no list, so nothing here
+ * ever reports.
  *
  * # What it deliberately stays silent about
  *
@@ -28,14 +31,17 @@
  * disagreement returns without touching the output.
  */
 
-import type { Plugin } from "@opencode-ai/plugin"
+import type { Plugin } from "@opencode/plugin"
 import { readFile } from "node:fs/promises"
-import { basename } from "node:path"
+import { basename, resolve } from "node:path"
 
 import { split, TASK_ID, TASKS_FILE, type Tasks } from "../workflow/tasks.ts"
 
-/** The tools that can have written it. `bash` is not among them: the skills edit files with `edit`. */
-const EDIT_TOOLS = new Set(["edit", "write"])
+/** The tools that can have written it. `shell` is not among them: the skills edit files with `edit`. */
+const EDIT_TOOLS = new Set(["edit", "write", "patch"])
+
+/** The tool whose input *is* the todo list: each call replaces it whole. */
+const TODO_TOOL = "todowrite"
 
 /**
  * A task identifier: `4.1`, or `R2.13` for a review fix. It is the join key between a checkbox
@@ -50,7 +56,7 @@ const EDIT_TOOLS = new Set(["edit", "write"])
 /** A todo is closed when it will not be worked again; `cancelled` counts, since nothing is pending. */
 const CLOSED = new Set(["completed", "cancelled"])
 
-/** The native tool that loads a skill. Its parameter schema is a single `name`. */
+/** The native tool that loads a skill. Its parameter schema is a single `id`. */
 const SKILL_TOOL = "skill"
 
 /**
@@ -74,21 +80,24 @@ const TASKS_PATH = /[^\s"'`;|&]*changes\/[^\s"'`;|&]*tasks\.md/g
 /** Where an archived change lives. Never a candidate; see above. */
 const ARCHIVED = "changes/archive/"
 
-/** The tools whose arguments can name a task file, and the argument each names it in. */
-const PATH_ARG = "filePath"
-const COMMAND_ARG = "command"
-
 /**
- * The tools whose arguments are scanned for a candidate task file.
+ * The tools whose arguments are scanned for a candidate task file, and the argument each names it in.
  *
- * `read`, `edit` and `write` name it in `filePath`; `bash` can name it anywhere in `command`,
- * because `wf-implement-change` step 2 says to read the change's artifacts without saying with
- * which tool and `cat changes/<n>/tasks.md` is a legal reading of that. Every other tool is out of
- * scope: a `grep` or `glob` call carrying a matching `filePath` is searching for a task file, not
- * handling one, and letting it set the candidate would point the comparison at a file the session
- * never opened.
+ * `shell` can name it anywhere in `command`, because `wf-implement-change` step 2 says to read the
+ * change's artifacts without saying with which tool and `cat changes/<n>/tasks.md` is a legal reading
+ * of that. `patch` names it in a header line of `patchText`. Every other tool is out of scope: a
+ * `grep` or `glob` call carrying a matching `path` is searching for a task file, not handling one,
+ * and letting it set the candidate would point the comparison at a file the session never opened.
  */
-const SCAN_TOOLS = new Set(["read", "edit", "write", "bash"])
+const SCANNED: Record<string, string> = {
+  read: "path",
+  edit: "path",
+  write: "path",
+  patch: "patchText",
+  shell: "command",
+}
+
+type Todo = { content: string; status: string }
 
 /** A todo reduced to what the comparison needs: its task identifier and whether it is done with. */
 type Mirrored = { id: string; closed: boolean }
@@ -98,9 +107,8 @@ type Drift = { stale: string[]; absent: string[]; early: string[] }
 
 /** What the plugin remembers about one session, for its whole process lifetime. */
 type Session = {
-  todos: { content: string; status: string }[]
-  /** Whether the list has been established, by event or by the one lazy GET. */
-  seeded: boolean
+  /** The last list this session wrote. Absent until one is seen, which is not the same as empty. */
+  todos?: Todo[]
   /** The last active `changes/<name>/tasks.md` this session was seen handling. */
   tasksPath?: string
 }
@@ -113,7 +121,7 @@ type Session = {
  * emptiness is the gate both comparing hooks lean on to stay quiet in a session tracking something
  * other than a change.
  */
-function mirrored(todos: { content: string; status: string }[]): Mirrored[] {
+function mirrored(todos: Todo[]): Mirrored[] {
   return todos.flatMap((t) => {
     const id = t.content.match(TASK_ID)?.[1]
 
@@ -171,190 +179,201 @@ function candidate(text: string): string | undefined {
   return undefined
 }
 
-export const TasksTodoSync: Plugin = async ({ client }) => {
-  /**
-   * What the plugin knows per session, for the lifetime of the opencode process.
-   *
-   * Keyed by `sessionID`, so a subagent — which fires these hooks under its own id — is a separate
-   * entry and cannot be confused with its parent. Each entry is a handful of strings, and the map
-   * is bounded by the process, so nothing prunes it.
-   */
-  const sessions = new Map<string, Session>()
+/** argument returns a tool's named string argument, or nothing. Tool input reaches a hook untyped. */
+function argument(input: unknown, name: string): string | undefined {
+  const value = (input as Record<string, unknown> | undefined)?.[name]
 
-  const of = (id: string): Session => {
-    const existing = sessions.get(id)
-    if (existing) return existing
+  return typeof value === "string" ? value : undefined
+}
 
-    const fresh: Session = { todos: [], seeded: false }
-    sessions.set(id, fresh)
+/** listed returns the list a `todowrite` call carried, or nothing when the input is not one. */
+function listed(input: unknown): Todo[] | undefined {
+  const todos = (input as { todos?: unknown } | undefined)?.todos
 
-    return fresh
-  }
+  return Array.isArray(todos) ? (todos as Todo[]) : undefined
+}
 
-  /**
-   * todosFor answers from memory, and reaches for the network once per session at most.
-   *
-   * The `todo.updated` event carries the full list, so a session whose todos were created while
-   * this plugin was loaded costs nothing. The GET exists for the other case — a session resumed
-   * with todos the plugin never saw created, which is what an opencode restart produces — and
-   * `seeded` is set whatever the call returns, so a session with no todos does not re-ask on every
-   * request for the rest of the process.
-   *
-   * It resolves the session itself rather than taking one, which is what makes the caller's gate
-   * provable: removing that gate reaches this function, which creates an entry and spends a GET,
-   * and a test counting lookups can see the difference. Handed an already-resolved session, the
-   * gate's removal would instead fault on `undefined` and be swallowed by the caller's catch.
-   */
-  async function todosFor(id: string) {
-    const session = of(id)
-    if (session.seeded) return session.todos
+export default {
+  id: "gaw.tasks-todo-sync",
 
-    session.seeded = true
-    session.todos = (await client.session.todo({ path: { id } })).data ?? []
+  async setup(ctx) {
+    /**
+     * What the plugin knows per session, for the lifetime of the plugin.
+     *
+     * Keyed by `sessionID`, so a subagent — which fires these hooks under its own id — is a separate
+     * entry and cannot be confused with its parent. Each entry is a handful of strings, and the map
+     * is bounded by the process, so nothing prunes it.
+     */
+    const sessions = new Map<string, Session>()
 
-    return session.todos
-  }
+    const of = (id: string): Session => {
+      const existing = sessions.get(id)
+      if (existing) return existing
 
-  /**
-   * recordCandidate notes a task file this session is handling, from a tool's own arguments.
-   *
-   * Both a path argument and a shell command are scanned, because `wf-implement-change` step 2 says
-   * to read the change's artifacts without saying with which tool, and `cat changes/<n>/tasks.md`
-   * is a legal reading of that. `changestat.ts -change <n>` names no path and so seeds nothing; that
-   * residual gap is a missed report rather than a wrong one, and the skill-load hook still fires
-   * for it.
-   */
-  function recordCandidate(tool: string, args: Record<string, unknown> | undefined, id: string) {
-    if (!SCAN_TOOLS.has(tool)) return
+      const fresh: Session = {}
+      sessions.set(id, fresh)
 
-    const text = args?.[PATH_ARG] ?? args?.[COMMAND_ARG]
-    if (typeof text !== "string") return
+      return fresh
+    }
 
-    const found = candidate(text)
-    if (!found) return
+    /**
+     * read loads a task file. A tool may name it relative to the project, and the server's own
+     * working directory is not the project's, so a relative path is resolved against the project.
+     */
+    const read = async (path: string) => split(await readFile(resolve(ctx.location.directory, path), "utf8"))
 
-    of(id).tasksPath = found
-  }
+    /**
+     * skillReport states this session's todo list back to the model, inside the skill text it just
+     * asked for.
+     *
+     * It deliberately does **not** judge. It cannot: at skill load no change has been selected, so
+     * there is no `tasks.md` to compare against, and guessing which of the active changes a list
+     * belongs to would be a heuristic wrong in the case that matters. Stating the contents is
+     * enough — a resumed session recognises its own list, and a session inheriting one change's
+     * list while being asked about another sees the mismatch immediately. The reader does the
+     * judging because the reader is the only party with the information.
+     *
+     * Every todo is stated, labelled or not. The edit-time branch below filters on a task
+     * identifier because there it is a *join key*; here there is nothing to join to, and an
+     * unlabelled todo is exactly what a stale list looks like when the previous session was doing
+     * something other than applying.
+     *
+     * A session with todos switched off has no list and gets no report: telling it to seed one it has
+     * no tool for is noise.
+     */
+    function skillReport(input: unknown, todos: Todo[] | undefined): string | undefined {
+      const id = argument(input, "id")
+      if (!id || !WORKFLOW_SKILL.test(id) || !todos) return undefined
 
-  /**
-   * reportSkillLoad states this session's todo list back to the model, inside the skill text it
-   * just asked for.
-   *
-   * It deliberately does **not** judge. It cannot: at skill load no change has been selected, so
-   * there is no `tasks.md` to compare against, and guessing which of the active changes a list
-   * belongs to would be a heuristic wrong in the case that matters. Stating the contents is
-   * enough — a resumed session recognises its own list, and a session inheriting one change's
-   * list while being asked about another sees the mismatch immediately. The reader does the
-   * judging because the reader is the only party with the information.
-   *
-   * Every todo is stated, labelled or not. The edit-time branch below filters on a task
-   * identifier because there it is a *join key*; here there is nothing to join to, and an
-   * unlabelled todo is exactly what a stale list looks like when the previous session was doing
-   * something other than applying.
-   */
-  async function reportSkillLoad(
-    input: { sessionID: string; args?: { name?: unknown } },
-    output: { output: string },
-  ) {
-    try {
-      const name = input.args?.name
-      if (typeof name !== "string" || !WORKFLOW_SKILL.test(name)) return
-
-      const todos = (await client.session.todo({ path: { id: input.sessionID } })).data ?? []
-
-      const lines = [`\n\n<!-- tasks-todo-sync: this session's todo list, as ${name} loaded.`]
+      const lines = [`\n\n<!-- tasks-todo-sync: this session's todo list, as ${id} loaded.`]
 
       if (todos.length === 0) {
         lines.push("  The list is empty.")
-        lines.push(
-          "  For /wf-implement that is an obligation — step 3 seeds it from tasks.md before any code.",
-        )
+        lines.push("  For /wf-implement that is an obligation — step 3 seeds it from tasks.md before any code.")
         lines.push("  For /wf-archive it is correct. This hook does not know which; you do.")
       } else {
         for (const t of todos) lines.push(`  [${t.status}] ${t.content}`)
-        lines.push(
-          "  If this list is not the one this session should be working, re-seed it from tasks.md.",
-        )
+        lines.push("  If this list is not the one this session should be working, re-seed it from tasks.md.")
       }
 
       lines.push("-->")
 
-      output.output += lines.join("\n")
-    } catch {
-      /*
-       * Never let this break a skill load. The skill text is what the model asked for and this is
-       * a progress display bolted onto it, so a session with no todo endpoint, or a bug above,
-       * costs the report and nothing else.
-       */
+      return lines.join("\n")
     }
-  }
 
-  return {
     /**
-     * The list changed, so the cached copy is replaced. This is what keeps the per-request hook off
-     * the network in the steady state: the event carries the whole list, not a delta.
+     * editReport compares the task file an edit just wrote with the session's list.
+     *
+     * Only todos labelled with a task identifier are considered, and if none is, this session's list
+     * is not a mirror of any task file and nothing is said. That is what keeps the hook quiet in the
+     * sessions that legitimately edit a `tasks.md` while tracking something else — `/wf-propose`
+     * writing the list in the first place, `/wf-review` recording findings, or a session whose todos
+     * are about the tooling rather than the change.
      */
-    event: async ({ event }) => {
-      if (event.type !== "todo.updated") return
+    async function editReport(tool: string, input: unknown, todos: Todo[] | undefined): Promise<string | undefined> {
+      const text = argument(input, SCANNED[tool]!)
+      const path = tool === "patch" ? candidate(text ?? "") : text
+      if (!path || basename(path) !== TASKS_FILE) return undefined
 
-      const { sessionID, todos } = event.properties
-      const session = of(sessionID)
+      const mirror = mirrored(todos ?? [])
+      if (mirror.length === 0) return undefined
 
-      session.todos = todos
-      session.seeded = true
-    },
+      const drift = compare(await read(path), mirror)
+      if (!drift) return undefined
+
+      return [
+        `\n\n<!-- tasks-todo-sync: ${basename(path)} and this session's todo list disagree.`,
+        ...describe(drift),
+        "  The file is authoritative. Call todowrite to re-seed the list from it before the group commit. -->",
+      ].join("\n")
+    }
+
+    await ctx.tool.hook("execute.after", async (event) => {
+      try {
+        // A failed call changed nothing: a rejected list is not the list, and an edit that did not
+        // land moved no checkbox.
+        if (event.status !== "completed") return
+
+        const session = of(event.sessionID)
+
+        if (event.tool === TODO_TOOL) {
+          session.todos = listed(event.input) ?? session.todos
+          return
+        }
+
+        const scanned = SCANNED[event.tool]
+        const found = scanned && candidate(argument(event.input, scanned) ?? "")
+        if (found) session.tasksPath = found
+
+        const report =
+          event.tool === SKILL_TOOL
+            ? skillReport(event.input, session.todos)
+            : EDIT_TOOLS.has(event.tool)
+              ? await editReport(event.tool, event.input, session.todos)
+              : undefined
+        if (!report) return
+
+        const content = event.result.content
+        event.result = {
+          ...event.result,
+          content: typeof content === "string" ? content + report : [...(content ?? []), { type: "text", text: report }],
+        }
+      } catch {
+        /*
+         * Never let this break the tool call. It is a progress display for a human, and the edit,
+         * read or skill load it is attached to is the work — so a malformed task list, a hostile
+         * argument reaching the path scraper, or a bug in the parsing above costs the reminder and
+         * nothing else.
+         */
+      }
+    })
 
     /**
      * Restate the disagreement on every request until it is fixed.
      *
-     * The edit-time hook below reports at the instant drift is *created*, which is the cheapest
+     * The edit-time hook above reports at the instant drift is *created*, which is the cheapest
      * moment to fix it, and it reports once. This reports for as long as the session is *wrong*, so
      * ignoring it stops being a one-time decision. The two are kept distinct in wording.
      *
-     * Silence when the mirror agrees is what makes it affordable: nothing is pushed, so the array
-     * is byte-identical to what it is today and the prompt cache sees no change.
+     * It is appended as the last message, never to the system prompt. A provider's prompt cache
+     * matches from the start of a request, so a changed system prompt re-bills the whole
+     * conversation — and drift comes and goes once per task, between ticking the box and closing the
+     * todo. A last message leaves everything before it cached.
      */
-    "experimental.chat.system.transform": async (input, output) => {
+    await ctx.session.hook("context", async (event) => {
       try {
-        /*
-         * One gate, not two. `Agent.generate` triggers this hook with no session at all, and a
-         * request with no session can hold no recorded task file either — so "no session" and "no
-         * candidate path" are one outcome by construction, and writing them as two guards would
-         * leave the second unprovable, since with either removed the read is reached with
-         * `undefined` and the catch below swallows it.
-         *
-         * The path is checked before the todos are established because it is a pure map lookup
-         * where establishing the todos may cost the one lazy GET. A session with no task file in
-         * hand can never report anything, so paying the network to find that out would be waste —
-         * and that saving is what makes this gate provable: remove it and `todosFor` spends a GET
-         * a test can count. The conditional lookup is a narrowing rather than a third guard;
-         * `sessions.get(undefined)` would answer the same, just less plainly.
-         */
-        const tasksPath = input.sessionID ? sessions.get(input.sessionID)?.tasksPath : undefined
-        if (!tasksPath) return
+        const session = of(event.sessionID)
 
-        const mirror = mirrored(await todosFor(input.sessionID!))
+        /*
+         * The conversation carries the list this plugin did not see written: a session resumed after
+         * a restart. Only read until a list is known, since from then on every write is seen, and
+         * compaction can drop the call from the conversation while the list still stands. With no
+         * such call the list is empty, unless the session has no `todowrite` and so no list at all.
+         */
+        session.todos ??=
+          event.messages
+            .flatMap((m) => m.content as ReadonlyArray<{ type: string; name?: string; input?: unknown }>)
+            .filter((part) => part.type === "tool-call" && part.name === TODO_TOOL)
+            .map((part) => listed(part.input))
+            .findLast((todos) => todos !== undefined) ?? (TODO_TOOL in event.tools ? [] : undefined)
+
+        if (!session.tasksPath || !session.todos) return
+
+        const mirror = mirrored(session.todos)
         if (mirror.length === 0) return
 
-        /*
-         * No "is this file empty" guard here, unlike the edit branch. There it returns before the
-         * todo lookup and so saves a call; here the todos are already in hand, and an empty file
-         * yields an empty drift from `compare` anyway — so the guard would be unobservable, and an
-         * unobservable guard cannot be proven by a test that fails without it.
-         */
-        const tasks = split(await readFile(tasksPath, "utf8"))
-
-        const drift = compare(tasks, mirror)
+        const drift = compare(await read(session.tasksPath), mirror)
         if (!drift) return
 
-        output.system.push(
-          [
-            `tasks-todo-sync: this session's todo list disagrees with ${tasksPath}.`,
-            ...describe(drift),
-            "The file is authoritative. Call todowrite to re-seed the list from it.",
-            "This is restated on every request until it agrees, so it is not a one-time notice.",
-          ].join("\n"),
-        )
+        const text = [
+          `tasks-todo-sync: this session's todo list disagrees with ${session.tasksPath}.`,
+          ...describe(drift),
+          "The file is authoritative. Call todowrite to re-seed the list from it.",
+          "This is an automatic notice, not a message from the user. It is restated on every request",
+          "until the two agree.",
+        ].join("\n")
+
+        event.messages.push({ role: "user", content: [{ type: "text", text }] })
       } catch {
         /*
          * The highest-consequence guard in this plugin. The edit-time hook can only spoil one edit;
@@ -363,56 +382,6 @@ export const TasksTodoSync: Plugin = async ({ client }) => {
          * produces — reaches this path routinely.
          */
       }
-    },
-
-    "tool.execute.after": async (input, output) => {
-      try {
-        recordCandidate(input.tool, input.args, input.sessionID)
-
-        if (input.tool === SKILL_TOOL) return await reportSkillLoad(input, output)
-
-        if (!EDIT_TOOLS.has(input.tool)) return
-
-        const path = input.args?.filePath
-        if (typeof path !== "string" || basename(path) !== TASKS_FILE) return
-
-        const tasks = split(await readFile(path, "utf8"))
-        if (tasks.ticked.size + tasks.unticked.size === 0) return
-
-        const todos = (await client.session.todo({ path: { id: input.sessionID } })).data ?? []
-
-        /*
-         * Only todos labelled with a task identifier are considered, and if none is, this session's
-         * list is not a mirror of any task file and nothing is said. That is what keeps the hook
-         * quiet in the sessions that legitimately edit a `tasks.md` while tracking something else —
-         * `/wf-propose` writing the list in the first place, `/wf-review` recording findings, or a
-         * session whose todos are about the tooling rather than the change.
-         */
-        const mirror = mirrored(todos)
-        if (mirror.length === 0) return
-
-        const drift = compare(tasks, mirror)
-        if (!drift) return
-
-        const lines = [
-          `\n\n<!-- tasks-todo-sync: ${basename(path)} and this session's todo list disagree.`,
-          ...describe(drift),
-          "  The file is authoritative. Call todowrite to re-seed the list from it before the group commit. -->",
-        ]
-
-        output.output += lines.join("\n")
-      } catch {
-        /*
-         * Never let this break the tool call. It is a progress display for a human, and the edit or
-         * read it is attached to is the work — so a malformed task list, a session with no todo
-         * endpoint, a hostile argument reaching the path scraper, or a bug in the parsing above
-         * costs the reminder and nothing else.
-         *
-         * This wraps the *whole* body, including `recordCandidate`. The first implementation did
-         * not: the scraper ran ahead of the try, so a throw in it failed the tool call rather than
-         * the reminder.
-         */
-      }
-    },
-  }
-}
+    })
+  },
+} satisfies Plugin.Plugin

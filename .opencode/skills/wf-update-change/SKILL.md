@@ -5,10 +5,14 @@ license: MIT
 metadata:
   author: mafrosis
   derived-from: "OpenSpec, https://github.com/Fission-AI/OpenSpec"
-  version: "1.0"
+  version: "2.3"
 ---
 
 Revise a change's existing planning artifacts and keep them coherent. Never edit code.
+
+> **Only the `gaw-worker` and `gaw-reviewer` agents carry out this skill.** If you are neither, you
+> are the main session: load `wf-flow` and start it at stage `update`, passing on what the user asked
+> for, word for word. Read no further here.
 
 > **Read `.opencode/workflow/POLICY.md` and `.opencode/workflow/PROJECT.md` first.** POLICY.md
 > holds the workflow's rules; PROJECT.md resolves every `{slot}` below into this project's actual
@@ -30,8 +34,8 @@ ambiguous you MUST ask rather than guess.
    and possibly `review.md` and `test_plan.md`. Revise only files that already exist; if an
    artifact is missing, say so and point at `/wf-propose` rather than creating it here.
 
-   **A revision to `tasks.md` obliges a re-seed of the todo list — but only once the change has
-   started**, which means at least one task in `tasks.md` is ticked. When one is, re-seed from the
+   Where **todowrite** is available, **a revision to `tasks.md` obliges a re-seed of the todo list —
+   but only once the change has started**, which means at least one task in `tasks.md` is ticked. When one is, re-seed from the
    file and in file order, before this step reports: `tasks.md` is authoritative and the list mirrors
    it, so renumbering, splitting or dropping a task leaves the list describing tasks that no longer
    exist. Re-seed from the file; never edit the file to match a list.
@@ -100,5 +104,4 @@ hand-off from `POLICY.md`'s "The hand-off":
 
 As a `wf-flow` stage, every instruction above to ask the user becomes a `stop: needs-input`
 hand-off carrying that question and your recommended answer; you are resumed with the answer and
-continue from where you stopped. Loaded directly, outside `wf-flow`, load `wf-flow` and continue
-from `next` instead of ending your turn — unless `stop` is not `none`.
+continue from where you stopped.

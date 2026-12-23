@@ -5,10 +5,14 @@ license: MIT
 metadata:
   author: mafrosis
   derived-from: "OpenSpec, https://github.com/Fission-AI/OpenSpec"
-  version: "1.0"
+  version: "2.3"
 ---
 
 Provide a critical review of a change proposal BEFORE implementation, then refine it.
+
+> **Only the `gaw-worker` and `gaw-reviewer` agents carry out this skill.** If you are neither, you
+> are the main session: load `wf-flow` and start it at stage `review-proposal`, passing on what the user asked
+> for, word for word. Read no further here.
 
 > **Read `.opencode/workflow/POLICY.md` and `.opencode/workflow/PROJECT.md` first.** POLICY.md
 > holds the workflow's rules; PROJECT.md resolves every `{slot}` below into this project's actual
@@ -16,8 +20,8 @@ Provide a critical review of a change proposal BEFORE implementation, then refin
 > "Bootstrap" first.** A slot left empty or `none` is **skipped, and you say it was skipped** — an
 > unrun check and a passing one must never read alike.
 
-This is an **agent-driven** operation. You critique the plan yourself (with full conversation
-context) and **rewrite the change's artifacts to correct what you found**. This step runs
+This is an **agent-driven** operation. You critique the plan yourself, from
+its artifacts and the code, and **rewrite the change's artifacts to correct what you found**. This step runs
 **pre-implementation only** and NEVER edits code.
 
 **Correcting the proposal here is the point of the step.** Nothing is built yet, so a task
@@ -63,7 +67,7 @@ available changes.
 
 2. **Pre-flight — establish what is still unbuilt**
 
-   **Clear the todo list first.** A list you find populated at this point belongs to an earlier
+   **Clear the todo list first**, where **todowrite** is available. A list you find populated at this point belongs to an earlier
    session, and the plan about to be reviewed is one nobody has started. Call **todowrite** with an
    empty list, or re-seed it from *this* change's `tasks.md` once step 3 has read it, so a review of
    one change never reports progress against another.
@@ -239,5 +243,4 @@ Then return the hand-off from `POLICY.md`'s "The hand-off":
 
 As a `wf-flow` stage, every instruction above to ask the user becomes a `stop: needs-input`
 hand-off carrying that question and your recommended answer; you are resumed with the answer and
-continue from where you stopped. Loaded directly, outside `wf-flow`, load `wf-flow` and continue
-from `next` instead of ending your turn — unless `stop` is not `none`.
+continue from where you stopped.

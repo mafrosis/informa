@@ -19,7 +19,9 @@
  * 6. The template declares the slots `POLICY.md` calls required.
  * 7. No file in the bundle — including its own tests — reads a path outside `.opencode/`.
  * 8. No portable prose file narrates the history of the project the bundle was written in.
- * 9. Every stage skill ends with a hand-off, and the stage agent cannot ask the user anything.
+ * 9. Every stage skill ends with a hand-off, and neither agent can ask the user anything.
+ * 10. No file in the bundle names a model, and bootstrap asks the user for them.
+ * 11. Every skill, both agents and `POLICY.md` carry the same version.
  *
  * # What it deliberately does not assert
  *
@@ -103,7 +105,10 @@ const WORKFLOW_OWNED = [
   "invariants.template.md",
   "report.md",
   "report.template.md",
-  "wf-stage.md",
+  "opencode.json",
+  "opencode.jsonc",
+  "gaw-worker.md",
+  "gaw-reviewer.md",
   "self-contained.test.ts",
 ]
 
@@ -136,7 +141,7 @@ function files(): { name: string; body: string }[] {
   return [
     ...skills().map((s) => ({ name: `skills/${s.name}/SKILL.md`, body: s.body })),
     ...markdown(COMMANDS, "commands").filter((f) => f.name.match(/\/wf-[^/]+\.md$/)),
-    ...markdown(join(BUNDLE, "agents"), "agents").filter((f) => f.name.match(/\/wf-[^/]+\.md$/)),
+    ...markdown(join(BUNDLE, "agents"), "agents").filter((f) => f.name.match(/\/gaw-[^/]+\.md$/)),
     ...markdown(WORKFLOW, "workflow").filter((f) => f.name !== "workflow/PROJECT.md"),
   ]
 }
@@ -228,7 +233,7 @@ describe("no backticked path names a host-project file", () => {
         const text = span!.trim()
 
         // A path-like citation: has a slash with a name either side, or ends in a doc extension.
-        const looksLikePath = /^[\w.@-]+\/[\w./*-]*$/.test(text) || /^[\w.-]+\.(md|toml|ya?ml|json)$/.test(text)
+        const looksLikePath = /^[\w.@-]+\/[\w./*-]*$/.test(text) || /^[\w.-]+\.(md|toml|ya?ml|jsonc?)$/.test(text)
         if (!looksLikePath) continue
         if (WORKFLOW_OWNED.some((owned) => text.includes(owned))) continue
 
@@ -239,6 +244,94 @@ describe("no backticked path names a host-project file", () => {
       expect(offending).toEqual([])
     })
   }
+})
+
+describe("todos are optional", () => {
+  for (const s of skills().filter((s) => /todowrite|todo list/i.test(s.body))) {
+    test(`${s.name} says what to do without todowrite`, () => {
+      // Fails when a skill tells the model to use the list unconditionally: opencode 2 has the tool
+      // off by default, so the stage is then told to call something that is not there.
+      expect(s.body).toMatch(/\*\*todowrite\*\* is (not )?available/)
+      // Fails on another spelling of the tool's name, which the check above would not see.
+      expect(s.body).not.toMatch(/TodoWrite/)
+    })
+  }
+})
+
+describe("the bundle names no model", () => {
+  /** Model families, matched as whole words. Models belong to the user's opencode configuration. */
+  const MODELS =
+    /\b(claude|opus|sonnet|haiku|gpt|gemini|gemma|llama|mistral|devstral|qwen|deepseek|glm|kimi|grok|minimax|mimo)\b/i
+
+  for (const f of files()) {
+    test(f.name, () => {
+      // Fails when a model is suggested as an example or a default: plant "e.g. gemini" in POLICY.md
+      // and this reports it.
+      expect(f.body.match(MODELS)?.[0]).toBeUndefined()
+
+      // Fails when an agent file pins a model, whatever it is called.
+      if (f.name.startsWith("agents/")) expect(f.body).not.toMatch(/^model:/m)
+    })
+  }
+})
+
+describe("bootstrap asks for the agents' models", () => {
+  const policy = read(join(WORKFLOW, "POLICY.md"))
+  const at = policy.indexOf("\n### Agent models\n")
+  const section = policy.slice(at, policy.indexOf("\n### ", at + 1))
+
+  test("the section exists, covers both agents, and forbids suggesting one", () => {
+    // Fails when the section is dropped or loses an agent: that agent then runs on the main
+    // session's model without the user having chosen it.
+    expect(at).toBeGreaterThan(0)
+    for (const text of ["`gaw-worker`", "`gaw-reviewer`", "**question**", "**Never suggest a model.**"]) {
+      expect(section).toContain(text)
+    }
+  })
+
+  test("each question says the choice is for the project and lasts", () => {
+    // Fails when a question stops saying so: the user sees the question and not this section, and
+    // takes a default for every future session to be a choice about the run in hand.
+    const questions = [...section.matchAll(/(?:^ {3}> .*\n)+/gm)].map(([q]) => q.replace(/\s*\n {3}> /g, " "))
+    expect(questions).toHaveLength(2)
+
+    for (const [i, agent] of ["gaw-worker", "gaw-reviewer"].entries()) {
+      expect(questions[i]).toContain(`Project default model for \`${agent}\``)
+      expect(questions[i]).toContain("saved in this project's opencode configuration")
+      expect(questions[i]).toContain("every future session")
+    }
+  })
+
+  test("the configuration it shows is one opencode accepts", () => {
+    // Fails when an answer is written in the wrong place, such as an object under `model`: the prose
+    // around the example can be read more than one way, so the example is what has to be right.
+    const blocks = [...section.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => JSON.parse(m[1]!))
+    expect(blocks).toHaveLength(1)
+    expect(Object.keys(blocks[0])).toEqual(["agents"])
+    expect(Object.keys(blocks[0].agents).sort()).toEqual(["gaw-reviewer", "gaw-worker"])
+
+    for (const agent of Object.values<Record<string, unknown>>(blocks[0].agents)) {
+      if ("model" in agent) expect(agent.model).toMatch(/^[^/]+\/[^/]+$/)
+      else expect(agent).toEqual({ mode: "subagent" })
+    }
+  })
+
+  test("it lists the configuration files from winner to loser", () => {
+    // Fails when the order changes: the answer then goes to a file that another one overrides.
+    // opencode reads `.opencode/` after the root, and `.jsonc` after `.json`; the last one wins.
+    const files = [...section.matchAll(/^\d\. `([^`]*opencode\.jsonc?)`$/gm)].map((m) => m[1])
+
+    expect(files).toEqual([".opencode/opencode.jsonc", ".opencode/opencode.json", "opencode.jsonc", "opencode.json"])
+  })
+
+  test("wf-flow applies it to a project that is already bootstrapped", () => {
+    // Fails when wf-flow runs it only with the rest of bootstrap: a project with a PROJECT.md is then
+    // never asked.
+    const flow = read(join(SKILLS, "wf-flow", "SKILL.md"))
+    const step = flow.slice(flow.indexOf("1. **Bootstrap"), flow.indexOf("2. **Resolve"))
+
+    expect(step).toContain('"Agent models"')
+  })
 })
 
 describe("no portable file narrates the history of the project it came from", () => {
@@ -270,11 +363,14 @@ describe("no portable file narrates the history of the project it came from", ()
 })
 
 describe("the flow between stages", () => {
-  /** The skills that are not stages: one is a conversation, the other runs the stages. */
-  const NOT_STAGES = new Set(["wf-explore", "wf-flow"])
-  const STAGE_AGENT = join(BUNDLE, "agents", "wf-stage.md")
+  /**
+   * The skills that do not run in a subagent: a conversation, the stage whose input is the
+   * conversation, and the one that runs the rest.
+   */
+  const MAIN_SESSION = new Set(["wf-explore", "wf-propose-change", "wf-flow"])
+  const AGENTS = ["gaw-worker", "gaw-reviewer"]
 
-  for (const s of skills().filter((s) => !NOT_STAGES.has(s.name))) {
+  for (const s of skills().filter((s) => !MAIN_SESSION.has(s.name))) {
     test(`${s.name} ends with a hand-off`, () => {
       // Fails when a stage skill loses its "## Hand-off" section, or it stops being the last one:
       // the orchestrator then gets no next stage and the flow halts after it.
@@ -285,28 +381,89 @@ describe("the flow between stages", () => {
     })
   }
 
-  test("the stage agent denies the question tool and allows todowrite", () => {
-    // Fails without `question: deny`: a stage could then ask from inside a subagent, where the
-    // orchestrator cannot see the question. Fails without `todowrite: allow`: the implement stage
-    // loses its task mirror.
-    const front = read(STAGE_AGENT).split("---")[1]!
+  for (const agent of AGENTS) {
+    test(`${agent} is a subagent that can neither ask the user nor start another stage`, () => {
+      // Fails without the question rule: a stage could then ask from inside a subagent, where the
+      // orchestrator cannot see the question. Fails without the subagent rule: a stage could launch
+      // the next one itself, out of the orchestrator's sight.
+      const front = read(join(BUNDLE, "agents", `${agent}.md`)).split("---")[1]!
 
-    expect(front).toMatch(/^mode: subagent$/m)
-    expect(front).toMatch(/^  question: deny$/m)
-    expect(front).toMatch(/^  todowrite: allow$/m)
+      expect(front).toMatch(/^mode: subagent$/m)
+      expect(front).toContain('- action: question\n    resource: "*"\n    effect: deny')
+      expect(front).toContain('- action: subagent\n    resource: "gaw-*"\n    effect: deny')
+
+      // Fails when the agent does not say who it is: the stage skills' first line asks.
+      expect(read(join(BUNDLE, "agents", `${agent}.md`))).toContain(`You are the \`${agent}\` agent.`)
+
+      // Fails when the agent is hidden: opencode then leaves it out of the list the orchestrator
+      // chooses from.
+      expect(front).not.toMatch(/^hidden: true$/m)
+    })
+  }
+
+  for (const s of skills().filter((s) => !MAIN_SESSION.has(s.name))) {
+    test(`${s.name} hands over to wf-flow when loaded directly`, () => {
+      // Fails when the guard goes missing or moves below the first instruction: the stage then runs
+      // in the main session and leaves everything it read in that context.
+      const stage = s.name.replace(/^wf-/, "").replace(/-change$/, "")
+      const guard = s.body.indexOf(`load \`wf-flow\` and start it at stage \`${stage}\``)
+
+      expect(guard).toBeGreaterThan(0)
+      expect(guard).toBeLessThan(s.body.indexOf("**Read `.opencode/workflow/POLICY.md`"))
+    })
+  }
+
+  test("propose runs in the main session, then starts wf-flow at the next stage", () => {
+    // Fails when propose is sent to a subagent, which cannot see the discussion it is written from,
+    // or when it stops handing over and the flow ends after the proposal.
+    const propose = read(join(SKILLS, "wf-propose-change", "SKILL.md"))
+    const flow = read(join(SKILLS, "wf-flow", "SKILL.md"))
+    const launch = flow.slice(flow.indexOf("4. **Run the stage.**"), flow.indexOf("5. **Read the hand-off.**"))
+
+    expect(propose).toContain("Load `wf-flow` and start it at stage `review-proposal`")
+    expect(launch).not.toMatch(/propose-change|`propose`/)
+    expect(read(join(COMMANDS, "wf-propose.md"))).toContain("load `wf-propose-change`")
+
+    // Fails when propose stops asking: it then writes a proposal for whatever it guesses was meant.
+    const first = propose.slice(propose.indexOf("1. **Establish"), propose.indexOf("2. **Check the name"))
+    expect(first).toContain("**question**")
+    expect(first).toContain("**If you are unsure which of these applies, ask.**")
+
+    // Fails without the skill rule: the worker could still be told to write a proposal blind.
+    const worker = read(join(BUNDLE, "agents", "gaw-worker.md")).split("---")[1]!
+    expect(worker).toContain('- action: skill\n    resource: "wf-propose-change"\n    effect: deny')
   })
 
-  test("wf-flow launches the stage agent, and every stage command runs wf-flow", () => {
+  test("wf-flow launches both agents, and every other stage command runs wf-flow", () => {
     // Fails when a command goes back to loading its skill directly, which runs that stage in the
     // main session and ends the flow after it.
-    expect(read(join(SKILLS, "wf-flow", "SKILL.md"))).toContain('subagent_type: "wf-stage"')
+    const flow = read(join(SKILLS, "wf-flow", "SKILL.md"))
+    for (const agent of AGENTS) expect(flow).toContain(`agent: "${agent}"`)
 
     const commands = markdown(COMMANDS, "commands").filter(
-      (f) => f.name.match(/\/wf-[^/]+\.md$/) && !f.name.endsWith("/wf-explore.md"),
+      (f) => f.name.match(/\/wf-[^/]+\.md$/) && !/\/wf-(explore|propose)\.md$/.test(f.name),
     )
-    expect(commands.length).toBeGreaterThanOrEqual(7)
+    expect(commands.length).toBeGreaterThanOrEqual(6)
     for (const c of commands) expect([c.name, c.body.includes("load `wf-flow`")]).toEqual([c.name, true])
   })
+})
+
+describe("the bundle carries one version", () => {
+  const version = read(join(WORKFLOW, "POLICY.md")).match(/^Version: (\d+\.\d+)$/m)?.[1]
+
+  test("POLICY.md states it", () => {
+    // Fails when the line is dropped or malformed: the comparisons below would then have no reference.
+    expect(version).toBeDefined()
+  })
+
+  for (const f of files().filter((f) => /^(skills|agents)\//.test(f.name))) {
+    test(f.name, () => {
+      // Fails when a file is added without a version, or one is raised without the others. In a
+      // project it means the bundle was only partly reinstalled.
+      const front = f.body.split(/^---$/m)[1]!
+      expect(front.match(/^(?: {2}|# )version: "(.+)"$/m)?.[1]).toBe(version!)
+    })
+  }
 })
 
 describe("PROJECT.template.md declares what POLICY.md requires", () => {

@@ -1,14 +1,18 @@
 ---
 name: wf-propose-change
-description: Propose a new change and generate all its artifacts in one step. Use when the user wants to describe what they want to build and get a proposal, design and task list ready for implementation.
+description: Propose a new change and generate all its artifacts in one step. Use when the user wants a proposal, design and task list for something they describe now or have been discussing in this session.
 license: MIT
 metadata:
   author: mafrosis
   derived-from: "OpenSpec, https://github.com/Fission-AI/OpenSpec"
-  version: "1.0"
+  version: "2.3"
 ---
 
 Propose a change: create its directory and write all three artifacts.
+
+> **This is where a new change starts, and it runs here, in the session the user is talking to.** The
+> discussion so far is its input, and no subagent can see that. Step 8 hands the rest of the workflow
+> over to `wf-flow`.
 
 > **Read `.opencode/workflow/POLICY.md` and `.opencode/workflow/PROJECT.md` first.** POLICY.md
 > holds the workflow's rules; PROJECT.md resolves every `{slot}` below into this project's actual
@@ -28,7 +32,8 @@ There is no spec artifact — see `POLICY.md`'s "Behaviour is described by tests
 wants to state a behavioural contract states it as a task that writes a failing test; a decision
 that outlives the change goes in `{decisions-dir}`.
 
-**Input**: a change name (kebab-case), or a description to derive one from.
+**Input**: what to build. It may be in the message that asked for this, or earlier in the conversation,
+or in neither. Step 1 finds it, and asks if it cannot.
 
 ## Refuse a workflow edit before step 1
 
@@ -43,21 +48,35 @@ still owes a decision record.
 
 ## Steps
 
-1. **Establish what is being built.** If the input is not clear, ask — do not proceed on a
-   guess. Derive a kebab-case name from the answer (e.g. "add user authentication" →
-   `add-user-auth`).
+1. **Establish what is being built.** Look in the message that asked for this, then in the
+   conversation before it. Ask with the **question** tool, before reading any code, when:
+   - **neither says** — the session is new, or holds nothing to build: ask what to propose;
+   - **more than one thing fits** — list them as the options, the most recently discussed first;
+   - **it was discussed but not settled** — ask about the point still open, not the whole idea;
+   - **the only candidate already has a change**, active or archived — ask what is wanted instead.
+
+   **If you are unsure which of these applies, ask.** A wrong guess costs a whole proposal and its
+   review; the question costs one line. When it is clear, say in one line what you are about to
+   propose, and go on without waiting.
+
+   Then collect what the conversation settled: the goal, the decisions, the constraints, the options
+   rejected and why. They go in the artifacts, because no later stage can see this conversation.
+   Derive a kebab-case name from the answer (e.g. "add user
+   authentication" → `add-user-auth`).
 
 2. **Check the name is free.** If `changes/<name>/` already exists, ask whether to continue
    that change or pick another name.
 
 3. **Read the ground truth before writing.** Hand wide searches to an `explore` subagent and
-   keep only what it finds. `POLICY.md`, the records in `{decisions-dir}` that
+   keep only what it finds; its result arrives as a message, so end your turn and wait for it. `POLICY.md`, the records in `{decisions-dir}` that
    `POLICY.md`'s *"Which records a design must account for"* makes relevant — every one naming a
    symbol the design names — and the code the change will touch. A proposal written without
    reading the code is where scope errors come from.
 
 4. **Create the directory and write the artifacts in order** — `mkdir -p changes/<name>`
-   creates `changes/` too on a project's first change — using the TodoWrite tool to track them. Each builds on the last, so write them in sequence and read what you wrote.
+   creates `changes/` too on a project's first change. Where **todowrite** is available, track
+   them with it. Each builds on the last, so write them in sequence and read what you
+   wrote.
 
    **`proposal.md`** — sections:
    - **Why**: the problem or opportunity, in one or two sentences. Why now?
@@ -104,10 +123,14 @@ still owes a decision record.
    git commit -m "docs(changes): propose <name>"
    ```
 
+8. **Carry on.** Load `wf-flow` and start it at stage `review-proposal` for this change. If the user
+   asked for the proposal only, stop here instead and say `/wf-continue <name>` picks it up.
+
 ## Guardrails
 
 - Write all three artifacts, in order, reading each before writing the next.
-- Prefer a decision over a question, but ask when the answer would change the task list.
+- Once what to build is established, prefer a decision over a question, but ask when the answer would
+  change the task list.
 - Do not invent scope. A task nobody asked for is the fault `/wf-review-proposal` exists
   to catch.
 - Durable artifacts cite **symbols**, never `file:line` — a line number is a scheduled
@@ -141,17 +164,10 @@ still owes a decision record.
   proposing a type to hold the invariant, read `POLICY.md`'s "Check that option 1 really is
   option 1".
 
-## Hand-off
+## When to stop instead
 
-Then return the hand-off from `POLICY.md`'s "The hand-off":
+Ask, and wait for the answer, whenever a step above says to: the user is in this session. Stop without
+going to step 8 only when:
 
-- Artifacts written and committed → `next: review-proposal`, `next-scope: whole`, `stop: none`.
-- The input is unclear, or the name is taken → `stop: needs-input` before step 3, with the
-  question; nothing is written yet.
-- The request is a workflow edit (above) → make the direct commit, then `next: done`,
-  `stop: done`.
-
-As a `wf-flow` stage, every instruction above to ask the user becomes a `stop: needs-input`
-hand-off carrying that question and your recommended answer; you are resumed with the answer and
-continue from where you stopped. Loaded directly, outside `wf-flow`, load `wf-flow` and continue
-from `next` instead of ending your turn — unless `stop` is not `none`.
+- the request is a workflow edit (above) — make the direct commit, and that is the end of it;
+- the user asked for the proposal only.

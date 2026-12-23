@@ -1,5 +1,7 @@
 # Workflow policy
 
+Version: 2.3
+
 The rules of the change workflow itself. This file is **project-neutral**: it is part of the
 `.opencode/` bundle and moves with it. Everything that varies between projects — the gate
 commands, which directories hold production code, where decision records live — is declared in
@@ -33,7 +35,7 @@ These are properties of the workflow, so a project does not get to configure the
 | `- [ ] N.X` / `- [ ] RN.X` | the task and review-fix checkbox forms the counter and the plugin both parse |
 | `bun .opencode/workflow/changestat.ts [-change <name>] [-verify]` | the task counter: progress per change; `-verify` exits 2 while tasks remain, 1 when it cannot look |
 | `cd .opencode && bun test tests/` | the bundle's own tests — the gate for a workflow edit |
-| `wf-flow` · `wf-stage` | the orchestrator skill and the subagent each stage runs in |
+| `wf-flow` · `gaw-worker` · `gaw-reviewer` | the orchestrator skill, and the subagents the stages run in |
 
 ## Bootstrap
 
@@ -58,11 +60,61 @@ Run this when `.opencode/workflow/PROJECT.md` is **missing**, or **stale** — a
    has no command for is `none`, which every step reports as skipped.
 6. Check that each command's entry point exists — the target is in the Makefile, the script is
    in package.json. Do not run the suites.
-7. Commit it alone, by explicit path: `docs(wf): bootstrap PROJECT.md`. Then carry on with the
-   step that was asked for.
+7. Commit it alone, by explicit path: `docs(wf): bootstrap PROJECT.md`. Then do "Agent models"
+   below, and carry on with the step that was asked for.
 
 `/wf-explore` is read-only: it reports a missing or stale `PROJECT.md`, offers to bootstrap, and
 otherwise carries on without slots.
+
+### Agent models
+
+The bundle never names a model, so the user is asked for them. The project's opencode configuration
+can be in any of these files, listed from the one that wins to the one that loses:
+
+1. `.opencode/opencode.jsonc`
+2. `.opencode/opencode.json`
+3. `opencode.jsonc`
+4. `opencode.json`
+
+Read every one that exists. An agent has been asked about if **any** of them has an entry for it under
+`agents`, with or without a model. Run the steps below when `gaw-worker` or `gaw-reviewer` has no
+entry in any of them. That covers a project bootstrapped before this step existed.
+
+1. Ask with the **question** tool, one question for each agent that has no entry. The user may see
+   nothing but the question, and may take it for a choice about this run only, so ask in these words:
+
+   > **Project default model for `gaw-worker`** — it runs implement, archive and update. This is saved
+   > in this project's opencode configuration and used for every change in every future session, not
+   > just this one. Which model?
+
+   > **Project default model for `gaw-reviewer`** — it runs review-proposal and review. This is saved
+   > in this project's opencode configuration and used for every change in every future session, not
+   > just this one. Which model?
+
+   Offer one option, "Same as the main session", described as "always follow whichever model the main
+   session is on". The user types anything else, as `<provider>/<model>`. **Never suggest a model.**
+   Propose uses neither agent: it runs on the main session's model.
+2. Check a typed answer against the output of `opencode models`. If it is not listed, say so and ask
+   again: a stage on a model that does not exist fails when it launches.
+3. Write the entries to the first file in the list that exists, so that nothing overrides them. If
+   none exists, create `opencode.json`. Leave the rest of the file, comments included, as it was. A
+   model the user typed is written like `gaw-worker` here, and "Same as the main session" like
+   `gaw-reviewer`, which records the answer and changes nothing:
+
+   ```json
+   {
+     "agents": {
+       "gaw-worker": { "model": "<provider>/<model>" },
+       "gaw-reviewer": { "mode": "subagent" }
+     }
+   }
+   ```
+
+4. Commit that file alone, by explicit path: `chore(wf): set the stage agents' models`. If it already
+   had uncommitted changes, leave it uncommitted and say so.
+5. Say what was saved for each agent and in which file, and that editing that file changes it.
+
+opencode picks the change up while running, so carry on without a restart.
 
 ### Everything else is created on first use
 
@@ -117,8 +169,9 @@ and `test_plan.md` once those steps have run.
 
 ### The flow continues until a human is needed
 
-Every `/wf-*` command except `/wf-explore` runs the `wf-flow` skill, starting at that command's
-stage. It runs each stage, reads the stage's hand-off, and **starts the next stage without
+Every new change starts with `/wf-propose`, which hands over to the `wf-flow` skill when the proposal
+is committed. Every other `/wf-*` command except `/wf-explore` runs `wf-flow` directly, starting at
+that command's stage. `wf-flow` runs each stage, reads the stage's hand-off, and **starts the next stage without
 asking** — the commits are checkpoints, not pauses. It stops only on one of these:
 
 | Stop | When |
@@ -148,24 +201,36 @@ reason to stop, a passing commit is not a reason to stop, and neither is the len
 
 ### Stages run in isolated contexts
 
-`wf-flow` is a thin orchestrator. It runs each stage in a **fresh subagent** — the `wf-stage`
-agent in `.opencode/agents/wf-stage.md` — so the code one stage read does not crowd the next
-stage's reasoning, and so the orchestrator's own context holds only hand-offs and reports. The
+**Propose runs in the main session, never in a subagent.** Its input is the discussion with the user,
+which a subagent cannot see, and it is where questions are cheapest to ask. Its output is the
+opposite: every later stage works from the artifacts alone, so whatever the discussion settled has to
+be in them.
+
+From there `wf-flow` is a thin orchestrator. It runs each stage in a **fresh subagent** —
+`gaw-reviewer` for review-proposal and review, `gaw-worker` for implement, archive and update — so the
+code one stage read does not crowd the next stage's reasoning, and so all the orchestrator adds to its own context is hand-offs and reports. The
 orchestrator reads `report.md` and the hand-off; it does not read code.
 
-A stage running as a subagent **never asks the user directly**: the `wf-stage` agent has no
+There are two agents so that the stages that judge work can be configured apart from the stages
+that produce it. **The bundle never names a model.** Bootstrap asks the user for them; an
+agent without one runs on the main session's model.
+
+A stage running as a subagent **never asks the user directly**: neither agent has a
 question tool. Wherever a skill says to ask, the stage instead ends with a hand-off whose `stop` is
 `needs-input`, carrying the questions; the orchestrator asks them and resumes the same subagent with
 the answers. Inside a stage, prefer a further subagent (`explore` for reading, `general` for an
 independent check) for any wide search or second opinion whose detail the stage does not need to
 keep.
 
-Where `wf-stage` is not installed, `general` runs the stages instead — except `implement`, which
-needs `todowrite` and so runs in the orchestrator's own session.
+### Todos are optional
+
+opencode 2 has **todowrite** off unless the user turns it on. A stage without it skips every
+instruction to seed, clear or update a todo list, says so once, and works from `tasks.md`, which is
+the record either way. A missing todo list never stops a stage.
 
 ### The hand-off
 
-Every stage ends by writing `report.md` (below), committing per its checkpoint, and returning
+Every stage `wf-flow` runs ends by writing `report.md` (below), committing per its checkpoint, and returning
 exactly this block as its final message:
 
 ```
@@ -173,15 +238,15 @@ WF-HANDOFF
 change: <name>
 stage: <the stage just run>
 outcome: <verdict or result, a few words>
-next: <propose | review-proposal | implement | review | archive | update | done>
+next: <review-proposal | implement | review | archive | update | done>
 next-scope: <whole | task group N | surface <what> | targeted: <the check> | none>
 stop: <none | needs-input | parked | blocked | done>
 questions: <numbered, only when stop is needs-input: each with its options and a recommendation>
 commit: <short sha, or none>
 ```
 
-A skill loaded directly in the main session, outside `wf-flow`, writes the same report and then
-loads `wf-flow` to continue from `next`, rather than ending its turn.
+Propose has no hand-off: it writes `report.md`, commits, and starts `wf-flow` itself. Any other stage
+skill loaded directly in the main session does not run there. It loads `wf-flow` at its own stage, so naming a skill and running its `/wf-*` command do the same thing.
 
 ## The report
 
@@ -300,7 +365,7 @@ review round, no archive.
 
 | | |
 |---|---|
-| **Scope** | a `wf-*` skill, a `wf-*` command, `wf-stage.md`, anything under `.opencode/workflow/`, `tasks-todo-sync.ts`, the bundle's tests |
+| **Scope** | a `wf-*` skill, a `wf-*` command, a `gaw-*` agent, anything under `.opencode/workflow/`, `tasks-todo-sync.ts`, the bundle's tests |
 | **Message** | `docs(wf): <what>` for prose, `fix(wf): <what>` or `refactor(wf): <what>` for the executable parts |
 | **Gate** | the bundle's tests (`cd .opencode && bun test tests/`) green, explicit paths staged |
 
@@ -309,6 +374,15 @@ counter, the checkbox parser, the todo-sync plugin — and `.opencode/tests/self
 fails when a skill cites a command, slot or path the bundle does not carry, which is the mistake
 this class of change makes. What is left is prose, and a review round applied to prose produces
 prose findings; a review round reviewing a change to the review step is also circular.
+
+### One version for the whole bundle
+
+The skills, the agents and this file only work as a set, so they carry one version: `version` in
+each skill's frontmatter, a comment in each agent's (opencode warns about fields it does not know),
+and the line at the top of this file. **A commit that changes
+how the workflow behaves raises all of them**: the minor number for an ordinary change, the major
+number when a project must do something beyond copying the files again. The bundle's tests fail when
+they differ, which in a project means it was only partly reinstalled.
 
 ### Three things this does not license
 

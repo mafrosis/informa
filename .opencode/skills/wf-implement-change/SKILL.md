@@ -5,10 +5,14 @@ license: MIT
 metadata:
   author: mafrosis
   derived-from: "OpenSpec, https://github.com/Fission-AI/OpenSpec"
-  version: "1.0"
+  version: "2.3"
 ---
 
 Implement tasks from a change.
+
+> **Only the `gaw-worker` and `gaw-reviewer` agents carry out this skill.** If you are neither, you
+> are the main session: load `wf-flow` and start it at stage `implement`, passing on what the user asked
+> for, word for word. Read no further here.
 
 > **Read `.opencode/workflow/POLICY.md` and `.opencode/workflow/PROJECT.md` first.** POLICY.md
 > holds the workflow's rules; PROJECT.md resolves every `{slot}` below into this project's actual
@@ -54,6 +58,9 @@ Implement tasks from a change.
    The label matters mechanically: `.opencode/plugins/tasks-todo-sync.ts` joins a todo to its task
    on that leading identifier, and reports any disagreement with `tasks.md` until it is resolved. A
    todo without an identifier is invisible to it.
+
+   If **todowrite** is not available, say so once and work from `tasks.md` alone: tick each box as
+   its task lands, and ignore the todo instructions below.
 
    `tasks.md` is the durable record; the todo list is a session mirror of it. Where they
    disagree, `tasks.md` wins and the todo list is re-seeded from it. Never invent a todo that has
@@ -384,5 +391,4 @@ Then return the hand-off from `POLICY.md`'s "The hand-off":
 
 As a `wf-flow` stage, every instruction above to ask the user becomes a `stop: needs-input`
 hand-off carrying that question and your recommended answer; you are resumed with the answer and
-continue from where you stopped. Loaded directly, outside `wf-flow`, load `wf-flow` and continue
-from `next` instead of ending your turn — unless `stop` is not `none`.
+continue from where you stopped.

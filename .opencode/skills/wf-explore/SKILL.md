@@ -5,7 +5,7 @@ license: MIT
 metadata:
   author: mafrosis
   derived-from: "OpenSpec, https://github.com/Fission-AI/OpenSpec"
-  version: "1.0"
+  version: "2.3"
 ---
 
 Enter explore mode. Think deeply. Visualize freely. Follow the conversation wherever it goes.
@@ -253,7 +253,7 @@ You: That changes everything.
 There's no required ending. Discovery might:
 
 - **Flow into a proposal**: "Ready to start? I can create a change proposal." If the user says
-  yes, load `wf-flow` and run it from `propose` with what you figured out as the description — it
+  yes, load `wf-propose-change` in this session, where what you figured out is still in view — it
   carries the change on from there until a human decision is needed
 - **Result in artifact updates**: "Updated design.md with these decisions"
 - **Just provide clarity**: User has what they need, moves on

@@ -3,6 +3,8 @@
 Copy the bundle into the project root, then run any `/wf-*` command. The first one bootstraps the
 project's own configuration.
 
+Needs opencode 2: the flow relies on its `subagent` tool.
+
 ## Step 1 — copy the bundle
 
 From this repository's root, with `$DEST` the new project's root:
@@ -10,7 +12,7 @@ From this repository's root, with `$DEST` the new project's root:
 ```bash
 mkdir -p "$DEST/.opencode/commands" "$DEST/.opencode/skills" "$DEST/.opencode/plugins" "$DEST/.opencode/agents"
 cp commands/wf-*.md "$DEST/.opencode/commands/"
-cp .opencode/agents/wf-stage.md "$DEST/.opencode/agents/"
+cp .opencode/agents/gaw-*.md "$DEST/.opencode/agents/"
 cp -R skills/wf-* "$DEST/.opencode/skills/"
 cp .opencode/plugins/tasks-todo-sync.ts "$DEST/.opencode/plugins/"
 cp -R .opencode/workflow .opencode/tests "$DEST/.opencode/"
@@ -20,14 +22,14 @@ Copy those paths and no others. The skills and the commands sit at this reposito
 belong under `.opencode/` in the project; anything else under `.opencode/` here is this
 repository's own.
 
-The plugin imports types from the opencode plugin SDK, which opencode installs into `.opencode/`
-itself when it loads it.
+The plugin imports only types from opencode's plugin package, so there is nothing to install for it.
 
 | Path | What it is |
 |---|---|
 | `commands/wf-*.md` → `.opencode/commands/` | the slash commands; each stage command starts `wf-flow` at its stage, and `/wf-continue` resumes a change |
 | `skills/wf-*/SKILL.md` → `.opencode/skills/` | the workflow stages, `wf-explore`, and `wf-flow`, which runs the stages one after another |
-| `.opencode/agents/wf-stage.md` | the subagent each stage runs in, so stages do not share a context |
+| `.opencode/agents/gaw-worker.md` | the subagent that runs implement, archive and update |
+| `.opencode/agents/gaw-reviewer.md` | the subagent that runs review-proposal and review |
 | `.opencode/workflow/POLICY.md` | the workflow's rules — project-neutral, not edited per project |
 | `.opencode/workflow/PROJECT.template.md` | every slot, empty; bootstrap fills it into `PROJECT.md` |
 | `.opencode/workflow/changestat.ts` | the task counter |
@@ -53,6 +55,34 @@ break.
 If you would rather fill it in by hand, copy `.opencode/workflow/PROJECT.template.md` to
 `.opencode/workflow/PROJECT.md` and edit it.
 
+It then asks for each agent's **default model for the whole project**. The answers are committed to the
+project's opencode configuration, and every later session uses them without asking again:
+
+```json
+{
+  "agents": {
+    "gaw-worker": { "model": "<provider>/<model>" },
+    "gaw-reviewer": { "model": "<provider>/<model>" }
+  }
+}
+```
+
+"Same as the main session" is a valid answer for either, and is written as `{ "mode": "subagent" }`.
+To change a model later, edit that file. To be asked again, delete the agent's entry.
+
+Keep these in the project rather than in your global configuration: only a project with this bundle
+has the agents, and a committed file gives every machine the same models. Everyone who works on the
+project then needs access to those models.
+
+## Optional — todos
+
+opencode 2 has them off by default. The workflow runs without them; with them, the sidebar shows the
+stages and the tasks. In the project's configuration or your global one:
+
+```json
+{ "experimental": { "todo": true } }
+```
+
 ## Step 3 — check it resolves
 
 ```bash
@@ -60,7 +90,8 @@ bun .opencode/workflow/changestat.ts     # "no active changes" on a fresh projec
 cd .opencode && bun test tests/          # green, including the self-containment test
 ```
 
-Then `/wf-propose` something small. The flow carries it through review-proposal, implement,
+Then `/wf-propose` something small. Every change starts there, in the session you are talking to, and
+any discussion before it counts as input. The flow then carries it through review-proposal, implement,
 review and archive on its own, stopping only when it needs you; `report.md` in the change's
 directory is the one file to read. A project with a task
 runner may give the bundle's tests a target of its own and list it under `PROJECT.md`'s

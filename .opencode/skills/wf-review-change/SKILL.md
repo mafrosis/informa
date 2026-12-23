@@ -5,10 +5,14 @@ license: MIT
 metadata:
   author: mafrosis
   derived-from: "OpenSpec, https://github.com/Fission-AI/OpenSpec"
-  version: "1.0"
+  version: "2.3"
 ---
 
 Review the implementation of a change for quality and adherence to what it proposed.
+
+> **Only the `gaw-worker` and `gaw-reviewer` agents carry out this skill.** If you are neither, you
+> are the main session: load `wf-flow` and start it at stage `review`, passing on what the user asked
+> for, word for word. Read no further here.
 
 > **Read `.opencode/workflow/POLICY.md` and `.opencode/workflow/PROJECT.md` first.** POLICY.md
 > holds the workflow's rules; PROJECT.md resolves every `{slot}` below into this project's actual
@@ -16,8 +20,8 @@ Review the implementation of a change for quality and adherence to what it propo
 > "Bootstrap" first.** A slot left empty or `none` is **skipped, and you say it was skipped** — an
 > unrun check and a passing one must never read alike.
 
-This is an **agent-driven** operation. The deep review is delegated to the `general`
-subagent (Task tool); you orchestrate context resolution, then persist findings to
+You do the deep review yourself: this stage already runs in a context of its own, which has seen
+none of the implementation's reasoning. You resolve the context, review, then persist findings to
 `review.md`, **close the trivial ones yourself**, and record the rest as `RN.X` tasks in
 `tasks.md` for `/wf-implement`.
 
@@ -141,7 +145,7 @@ recommendation. With no hand-off, it is `whole`.
   named surface. Say in `review.md` what was out of scope.
 - **`targeted: <the check>`** — run the named check and `{gate}`, then write a `## Review N`
   section holding only the check, its result and any finding it produced, routed by step 5 as
-  usual. Skip step 4's delegation. A targeted round satisfies archive's review gate, because it is
+  usual. Skip step 4's deep review. A targeted round satisfies archive's review gate, because it is
   a review: a substituted check, not an absent one.
 
 **Steps**
@@ -162,8 +166,8 @@ recommendation. With no hand-off, it is `whole`.
    `.opencode/workflow/POLICY.md` and the project slots in `PROJECT.md`, then the records under
    `{decisions-dir}` that the change touches.
 
-   **Re-seed the todo list from this change's `tasks.md`**, including its `RN.X` review-fix entries,
-   and discard whatever the session inherited. `tasks.md` is authoritative here as everywhere. The
+   Where **todowrite** is available, **re-seed the todo list from this change's `tasks.md`**,
+   including its `RN.X` review-fix entries, and discard whatever the session inherited. `tasks.md` is authoritative here as everywhere. The
    list mirrors *tasks*, so `review.md` is not tracked by it — a round's findings are not todos, and
    adding them makes the sidebar disagree with the file on the next `bun .opencode/workflow/changestat.ts` count.
 
@@ -176,30 +180,30 @@ recommendation. With no hand-off, it is `whole`.
    Read `changes/<name>/review.md` if it exists. Set `N` to the highest existing
    `## Review K` number + 1; otherwise `N = 1`.
 
-4. **Delegate the deep review to the `general` subagent**
+4. **Do the deep review**
 
-   Use the Task tool (subagent_type: "general"). If the Task tool is not available to you — this
-   stage may itself be running as a subagent — do the deep review yourself, against the same
-   brief. The prompt MUST include:
-   - the change name and its artifact paths (proposal, design, tasks)
+   Do not delegate it: a second subagent would re-read everything you have just read. Finish the
+   whole review before writing any file. Work from:
+   - the change's artifacts (proposal, design, tasks)
    - the Focus Areas above **and the two classes no mechanical check can find**
    - **what is under review and what is not** — in particular that `review.md` is never a
      source of findings, and that prose findings breed more prose findings
    - **the brevity rules above**, including the budget and the one-line rule for
-     documentation debt. Instruct it to return findings, not an essay: each finding is a
-     claim plus its evidence, and nothing else
+     documentation debt. Produce findings, not an essay: each finding is a claim plus its
+     evidence, and nothing else
    - the workflow policy (`.opencode/workflow/POLICY.md`), the project slots (`PROJECT.md`) and
      the records in `{decisions-dir}` that `POLICY.md`'s *"Which records a design must account
      for"* makes relevant
-   - the grounding requirements below, which the subagent MUST report on explicitly
-   - instruction to work through `tasks.md` sequentially, verify the implemented code adheres
-     to the proposal and design, and **return markdown only (do not write files)** containing:
+   - the grounding requirements below, each of which you MUST report on explicitly
+
+   Work through `tasks.md` sequentially, verify the implemented code adheres to the proposal and
+   design, and arrive at:
      a. findings organized by Focus Area, each with `file:line` references
      b. each finding classified `Blocking` / `Should fix` / `Non-blocking`, and tagged
         `correctness` | `verification` | `docs` | `design` | `cleanup` (see step 5)
      c. **for each finding, what its fix would touch** — `test-only`, `doc-only`,
-        `production`, or `plan` — because that is what step 5 routes on, and the subagent that
-        read the code is best placed to say. A finding whose fix it cannot size says so.
+        `production`, or `plan` — because that is what step 5 routes on. A finding whose fix you
+        cannot size says so.
      d. a verdict (see scale below)
      e. a numbered list of recommended fixes (empty if none)
 
@@ -211,8 +215,8 @@ recommendation. With no hand-off, it is `whole`.
      space-separated list is not a substitute; report each output. Where neither is declared, say
      so.
    - mutation of every guard the change added, per class 1 above
-   - `git status --short` before returning, with the result stated. `general` has write access,
-     so a mutation session's restores are verified rather than assumed — a missed restore is
+   - `git status --short` before step 5, with the result stated. You have write access, so a
+     mutation session's restores are verified rather than assumed — a missed restore is
      silent whenever the suite still passes. If the tree differs from how the round found it,
      that goes at the top of the report.
    - `{invariants}` (or say it is not declared), and read `{invariants-index}` against the change
@@ -509,5 +513,4 @@ Then return the hand-off from `POLICY.md`'s "The hand-off":
 
 As a `wf-flow` stage, every instruction above to ask the user becomes a `stop: needs-input`
 hand-off carrying that question and your recommended answer; you are resumed with the answer and
-continue from where you stopped. Loaded directly, outside `wf-flow`, load `wf-flow` and continue
-from `next` instead of ending your turn — unless `stop` is not `none`.
+continue from where you stopped.

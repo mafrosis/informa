@@ -5,10 +5,14 @@ license: MIT
 metadata:
   author: mafrosis
   derived-from: "OpenSpec, https://github.com/Fission-AI/OpenSpec"
-  version: "1.0"
+  version: "2.3"
 ---
 
 Archive a completed change by moving it under `changes/archive/`.
+
+> **Only the `gaw-worker` and `gaw-reviewer` agents carry out this skill.** If you are neither, you
+> are the main session: load `wf-flow` and start it at stage `archive`, passing on what the user asked
+> for, word for word. Read no further here.
 
 > **Read `.opencode/workflow/POLICY.md` and `.opencode/workflow/PROJECT.md` first.** POLICY.md
 > holds the workflow's rules; PROJECT.md resolves every `{slot}` below into this project's actual
@@ -44,7 +48,7 @@ ambiguous you MUST ask rather than guess.
    Report the count. Incomplete tasks are a warning, not a block — confirm with the user
    before proceeding.
 
-   **Clear the todo list as the last act of the archive.** The move takes `tasks.md` out of
+   **Clear the todo list as the last act of the archive**, where **todowrite** is available. The move takes `tasks.md` out of
    `changes/<name>/`, so every todo now mirrors a file that is no longer there; an empty list is the
    correct state for a finished change.
 
@@ -138,5 +142,4 @@ Then return the hand-off from `POLICY.md`'s "The hand-off":
 
 As a `wf-flow` stage, every instruction above to ask the user becomes a `stop: needs-input`
 hand-off carrying that question and your recommended answer; you are resumed with the answer and
-continue from where you stopped. Loaded directly, outside `wf-flow`, load `wf-flow` and continue
-from `next` instead of ending your turn — unless `stop` is not `none`.
+continue from where you stopped.
