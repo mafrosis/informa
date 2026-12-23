@@ -2,12 +2,12 @@
 
 ## 1. Python 3.13 metadata and development documentation
 
-- [ ] 1.1 Update `pyproject.toml`: set `requires-python = ">=3.13"` and replace the
+- [x] 1.1 Update `pyproject.toml`: set `requires-python = ">=3.13"` and replace the
   `Programming Language :: Python :: 3.12` classifier with `Programming Language :: Python :: 3.13`;
   leave the existing `legacy-cgi` marker in place until the Feedparser update removes that dependency
-- [ ] 1.2 Update `README.md` Development and `AGENTS.md` Python version guidance to Python 3.13+ and
+- [x] 1.2 Update `README.md` Development and `AGENTS.md` Python version guidance to Python 3.13+ and
   remove the stale "currently 3.14" note
-- [ ] 1.3 Run `{gate}` including `make typecheck`, confirm Ruff accepts the source with Python 3.13 as
+- [x] 1.3 Run `{gate}` including `make typecheck`, confirm Ruff accepts the source with Python 3.13 as
   the inferred target, and commit this group
 
 ## 2. Remove Python 3.13 dependency deprecation warnings

@@ -41,7 +41,7 @@ The `informa` command runs the server and talks to one:
 Development
 -----------
 
-- Python 3.11+ with [hatch](https://hatch.pypa.io/) as the project manager (installed with
+- Python 3.13+ with [hatch](https://hatch.pypa.io/) as the project manager (installed with
   `uv tool install hatch`). `make test` runs the pytest suite, `make typecheck` runs mypy,
   `make lint` formats the source, and `make check` lints it (`ruff check informa`).
 - [bun](https://bun.sh/) is required for the change workflow's own tooling (`make wf-test`

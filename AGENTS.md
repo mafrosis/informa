@@ -16,7 +16,7 @@ Informa is a Python-based task scheduling and automation framework built on Rock
 
 ## Python Version and Core Principles
 
-- **Target Python version:** 3.11+ (currently 3.14)
+- **Target Python version:** 3.13+
 - **Build system:** Hatchling with uv installer
 - **Package management:** All dependencies in `pyproject.toml` (never `requirements.txt`)
 - **Linting/Formatting:** Ruff with configuration in `ruff.toml`
