@@ -10,11 +10,22 @@ from zoneinfo import ZoneInfo
 
 from informa.lib import mailgun
 
+# Reference counts active captures per logger name, with the level each logger had
+# before its first capture widened it
+_log_capture_lock = threading.Lock()
+_log_capture_counts: dict[str, int] = {}
+_log_saved_levels: dict[str, int] = {}
+
 
 @contextlib.contextmanager
 def capture_plugin_logs(name: str, level: int = logging.INFO) -> Iterator[io.StringIO]:
     '''
-    Capture logs from a named logger, removing the handler when the context exits
+    Capture logs from a named logger, scoped to the capturing thread
+
+    Only records emitted by the thread that opened the capture enter its buffer.
+    Concurrent captures of one logger stay isolated; the first widens the logger's
+    level and the last one restores the exact original level (including NOTSET),
+    whether captures exit in either order or exceptionally.
 
     Args:
         name: Logger name to capture
@@ -25,13 +36,26 @@ def capture_plugin_logs(name: str, level: int = logging.INFO) -> Iterator[io.Str
     '''
     log = logging.getLogger(name)
     stream = io.StringIO()
+    ident = threading.get_ident()
     handler = logging.StreamHandler(stream)
     handler.setLevel(level)
+    handler.addFilter(lambda record: record.thread == ident)
     log.addHandler(handler)
-    log.setLevel(level)
+
+    with _log_capture_lock:
+        count = _log_capture_counts.get(name, 0)
+        if count == 0:
+            _log_saved_levels[name] = log.level
+        _log_capture_counts[name] = count + 1
+        log.setLevel(level)
     try:
         yield stream
     finally:
+        with _log_capture_lock:
+            remaining = _log_capture_counts[name] - 1
+            if remaining == 0:
+                log.setLevel(_log_saved_levels.pop(name))
+            _log_capture_counts[name] = remaining
         log.removeHandler(handler)
 
 

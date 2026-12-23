@@ -56,14 +56,14 @@
 
 ## 4. Scope shared logger capture to the capturing thread
 
-- [ ] 4.1 Add failing tests, synchronised with events rather than timing sleeps, that two concurrent
+- [x] 4.1 Add failing tests, synchronised with events rather than timing sleeps, that two concurrent
   `capture_plugin_logs` captures of one logger each record only their own thread's log records; start
   from concrete and `NOTSET` original levels different from the capture level and verify exact
   restoration after the last exit in either completion order and after exceptional exits, then
   confirm the existing `TestCapturePluginLogs` tests still pass
-- [ ] 4.2 Implement the thread filter and reference-counted level handling in
+- [x] 4.2 Implement the thread filter and reference-counted level handling in
   `capture_plugin_logs`, and confirm the tests from 4.1 pass
-- [ ] 4.3 Run `{gate}` including `make typecheck`, and commit this group
+- [x] 4.3 Run `{gate}` including `make typecheck`, and commit this group
 
 ## 5. Operator notes and record acceptance
 
