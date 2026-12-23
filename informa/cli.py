@@ -42,6 +42,16 @@ def cli(ctx, debug: bool, server: str | None, timeout: int, local: bool):
     ctx.obj = CliOpts(server, local=local, timeout=timeout)
 
 
+def _tls_verify() -> str | bool:
+    '''
+    TLS verification setting for client requests
+
+    Returns:
+        The CA_CERT path when set, otherwise True to use the default trust store
+    '''
+    return os.environ.get('CA_CERT') or True
+
+
 def _admin_detail(resp: requests.Response) -> str:
     '''
     Extract an error message from an admin API response body
@@ -137,7 +147,10 @@ def enable(opts: CliOpts, plugin_name: str, persist: bool):
 
     try:
         resp = requests.post(
-            f'{opts.server}/admin/plugins/{plugin_name}', timeout=opts.timeout, params={'persist': persist}
+            f'{opts.server}/admin/plugins/{plugin_name}',
+            timeout=opts.timeout,
+            params={'persist': persist},
+            verify=_tls_verify(),
         )
         resp.raise_for_status()
 
@@ -172,7 +185,10 @@ def disable(opts: CliOpts, plugin_name: str, persist: bool):
 
     try:
         resp = requests.delete(
-            f'{opts.server}/admin/plugins/{plugin_name}', timeout=opts.timeout, params={'persist': persist}
+            f'{opts.server}/admin/plugins/{plugin_name}',
+            timeout=opts.timeout,
+            params={'persist': persist},
+            verify=_tls_verify(),
         )
         resp.raise_for_status()
 
@@ -198,7 +214,7 @@ def list_plugins(opts: CliOpts):
         plugins = plugin_list()
     else:
         try:
-            resp = requests.get(f'{opts.server}/admin/plugins', timeout=opts.timeout)
+            resp = requests.get(f'{opts.server}/admin/plugins', timeout=opts.timeout, verify=_tls_verify())
             resp.raise_for_status()
             plugins = resp.json()
 

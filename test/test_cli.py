@@ -95,6 +95,36 @@ class TestAdminCommands:
         assert result.exit_code != 0
         assert 'down' in result.output or 'fail' in result.output.lower()
 
+    @patch('informa.cli.requests.get')
+    def test_admin_list_uses_ca_cert(self, mock_get, runner, monkeypatch):
+        '''Test CA_CERT is used for TLS verification'''
+        monkeypatch.setenv('CA_CERT', '/etc/informa/ca.pem')
+        mock_response = Mock()
+        mock_response.json.return_value = [
+            {'name': 'informa.plugins.tob', 'last_run': None, 'last_count': None, 'enabled': True, 'tasks': []},
+        ]
+        mock_get.return_value = mock_response
+
+        result = runner.invoke(cli, ['admin', 'list'])
+
+        assert result.exit_code == 0
+        assert mock_get.call_args.kwargs['verify'] == '/etc/informa/ca.pem'
+
+    @patch('informa.cli.requests.get')
+    def test_admin_list_default_tls_verify(self, mock_get, runner, monkeypatch):
+        '''Test the default trust store is used when CA_CERT is unset'''
+        monkeypatch.delenv('CA_CERT', raising=False)
+        mock_response = Mock()
+        mock_response.json.return_value = [
+            {'name': 'informa.plugins.tob', 'last_run': None, 'last_count': None, 'enabled': True, 'tasks': []},
+        ]
+        mock_get.return_value = mock_response
+
+        result = runner.invoke(cli, ['admin', 'list'])
+
+        assert result.exit_code == 0
+        assert mock_get.call_args.kwargs['verify'] is True
+
     @patch('informa.cli.requests.post')
     @patch('informa.cli.app')
     def test_admin_enable(self, mock_app, mock_post, runner):
@@ -170,6 +200,21 @@ class TestAdminCommands:
         # Check that persist=True was passed
         call_kwargs = mock_delete.call_args
         assert call_kwargs.kwargs['params']['persist'] is True
+
+    @patch('informa.cli.requests.delete')
+    @patch('informa.cli.app')
+    def test_admin_disable_uses_ca_cert(self, mock_app, mock_delete, runner, monkeypatch):
+        '''Test CA_CERT is used for TLS verification on disable'''
+        monkeypatch.setenv('CA_CERT', '/etc/informa/ca.pem')
+        mock_app.plugins = {'informa.plugins.tob': Mock()}
+        mock_response = Mock()
+        mock_response.raise_for_status = Mock()
+        mock_delete.return_value = mock_response
+
+        result = runner.invoke(cli, ['admin', 'disable', 'tob'])
+
+        assert result.exit_code == 0
+        assert mock_delete.call_args.kwargs['verify'] == '/etc/informa/ca.pem'
 
 
 class TestCliOptions:
