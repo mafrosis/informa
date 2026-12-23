@@ -1636,7 +1636,8 @@ class TestFailureTelemetry:
         '''Failure telemetry is published only after the failure-state write succeeds
 
         Fails without the ordering guard: publication precedes (or replaces) the durable
-        failure write, losing the record on a broker failure.
+        failure write, losing the record on a broker failure. The alarm assertion also
+        fails when record_failure's raise_alarm call is removed.
         '''
         order = []
 
@@ -1651,17 +1652,45 @@ class TestFailureTelemetry:
             patch.object(test_plugin, 'config_cls', None),
             patch.object(test_plugin, 'write_state', side_effect=lambda s: order.append('state')),
             patch('informa.lib.plugin.publish_plugin_run_to_mqtt', side_effect=lambda n, s: order.append('mqtt')),
+            patch('informa.lib.plugin.raise_alarm') as mock_alarm,
         ):
             result = test_plugin.execute()
 
         assert order == ['state', 'mqtt']
         assert isinstance(result.error, RuntimeError)
+        mock_alarm.assert_called_once()
+
+    def test_failure_write_failure_skips_publication(self, test_plugin, temp_state_dir):
+        '''A failed failure-state write does not publish the unpersisted error
+
+        Fails without the write-success publication guard: removing `published and`
+        publishes the durable object after write_state raises OSError. The alarm assertion
+        also fails when record_failure's raise_alarm call is removed.
+        '''
+        def main_func(state: StateBase) -> int:
+            raise RuntimeError('kaboom')
+
+        test_plugin.logger = Mock()
+        test_plugin.logger.getEffectiveLevel.return_value = logging.INFO
+
+        with (
+            patch.object(test_plugin, 'main_func', main_func),
+            patch.object(test_plugin, 'config_cls', None),
+            patch.object(test_plugin, 'write_state', side_effect=OSError('disk on fire')),
+            patch('informa.lib.plugin.publish_plugin_run_to_mqtt') as mock_publish,
+            patch('informa.lib.plugin.raise_alarm') as mock_alarm,
+        ):
+            result = test_plugin.execute()
+
+        mock_publish.assert_not_called()
+        mock_alarm.assert_called_once()
+        assert isinstance(result.error, RuntimeError)
 
     def test_first_run_failure_reaches_helper(self, test_plugin, temp_state_dir):
         '''A failure on the plugin's first run reaches the MQTT helper
 
-        Fails without null-run tolerance in the helper: the first-run failure dereferences
-        state.last_run=None instead of publishing.
+        Fails without failure publication: record_failure never reaches the helper after a
+        first-run failure. The alarm assertion also fails when its raise_alarm call is removed.
         '''
         def main_func(state: StateBase) -> int:
             raise RuntimeError('kaboom')
@@ -1673,18 +1702,21 @@ class TestFailureTelemetry:
             patch.object(test_plugin, 'main_func', main_func),
             patch.object(test_plugin, 'config_cls', None),
             patch('informa.lib.plugin.publish_plugin_run_to_mqtt') as mock_publish,
+            patch('informa.lib.plugin.raise_alarm') as mock_alarm,
         ):
             test_plugin.execute()
 
         mock_publish.assert_called_once()
         assert mock_publish.call_args.args[1].last_error == 'RuntimeError: kaboom'
         assert mock_publish.call_args.args[1].last_run is None
+        mock_alarm.assert_called_once()
 
     def test_failure_publication_suppressed_at_debug(self, test_plugin, temp_state_dir):
         '''Failure publication uses the same DEBUG suppression as success publication
 
         Fails without the DEBUG gate: failure telemetry is published while the process is
-        debugging, diverging from the success path.
+        debugging, diverging from the success path. The alarm assertion also fails when
+        record_failure's raise_alarm call is removed.
         '''
         def main_func(state: StateBase) -> int:
             raise RuntimeError('kaboom')
@@ -1696,10 +1728,12 @@ class TestFailureTelemetry:
             patch.object(test_plugin, 'main_func', main_func),
             patch.object(test_plugin, 'config_cls', None),
             patch('informa.lib.plugin.publish_plugin_run_to_mqtt') as mock_publish,
+            patch('informa.lib.plugin.raise_alarm') as mock_alarm,
         ):
             test_plugin.execute()
 
         mock_publish.assert_not_called()
+        mock_alarm.assert_called_once()
 
     def test_recovery_publishes_cleared_error(self, test_plugin, temp_state_dir):
         '''A successful run after a failure publishes state whose error is cleared
@@ -1729,7 +1763,8 @@ class TestFailureTelemetry:
         '''A telemetry exception on the failure path is logged without replacing result.error
 
         Fails without the containment guard: the telemetry failure escapes execute or
-        becomes result.error, hiding the original run failure.
+        becomes result.error, hiding the original run failure. The alarm assertion also
+        fails when record_failure's raise_alarm call is removed.
         '''
         def main_func(state: StateBase) -> int:
             raise RuntimeError('kaboom')
@@ -1741,10 +1776,12 @@ class TestFailureTelemetry:
             patch.object(test_plugin, 'main_func', main_func),
             patch.object(test_plugin, 'config_cls', None),
             patch('informa.lib.plugin.publish_plugin_run_to_mqtt', side_effect=Exception('broker exploded')),
+            patch('informa.lib.plugin.raise_alarm') as mock_alarm,
         ):
             result = test_plugin.execute()
 
         assert isinstance(result.error, RuntimeError)
+        mock_alarm.assert_called_once()
         logged = [str(c) for c in test_plugin.logger.error.call_args_list]
         assert any('broker exploded' in c for c in logged), f'telemetry failure not logged in {logged}'
 

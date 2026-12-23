@@ -1,21 +1,22 @@
 # plugin-last-error — report
 
-**Last stage:** implement · **Next:** review · **State:** running
+**Last stage:** review · **Next:** archive · **State:** running
 **Updated:** 2026-12-24
 
 ## Where it stands
 
-propose ✓ · review-proposal Refine · implement 19/19 ✓ · review — · archive —
+propose ✓ · review-proposal Refine · implement 19/19 ✓ · review 1 Approved with fixes applied ✓ · archive —
 
-All four task groups implemented, each committed test-first with the isolated gate green
-(`make lint`, `make check`, `make test`, `make typecheck` run in a temporary worktree at HEAD
-plus only this change's files, because this checkout carries unrelated pre-existing dirty files —
-`informa/lib/pretty.py` with an `import ipdb` — that fail the unisolated `make lint`/`typecheck`
-and two `test_dependency_surfaces` tests; those files were left byte-for-byte unchanged).
+Review 1 closed two test-only verification gaps in the failure/MQTT surface: failed failure-state
+writes now have a no-publication mutation test, and failure-telemetry tests no longer invoke the
+real alarm sender. No production or planning artifact changed and no `RN.X` tasks remain. The full
+gate is green in a temporary worktree containing only HEAD and the review fixes (356 tests and 26
+mypy tests). The main checkout's unrelated pre-existing `Makefile`, `docker-compose.yml`,
+`informa/lib/pretty.py`, and `slsk_migrate.py` changes were left untouched.
 
 ## Waiting on you
 
-Nothing — the flow is running. The review recommendation is at the bottom of "Latest stage".
+Nothing — the flow is running. Next: archive.
 
 ## Decisions and trade-offs
 
@@ -37,70 +38,25 @@ Nothing — the flow is running. The review recommendation is at the bottom of "
 - [implement, group 2] `pretty.table` wraps long status cells around border pipes, so the CLI tests normalise whitespace and border characters before matching — the rendered status string itself is the contract, not the table's internal line breaks
 - [implement, group 2] `setup_mqtt` was refactored from two copied publish blocks to a loop over three sensor definitions — behaviour-preserving, keeps the third sensor from being a third copy
 
-## Implementation Complete: plugin-last-error
+## Review 1 Complete: plugin-last-error
 
-**Change:** plugin-last-error
-**Progress:** 19/19 tasks complete ✓
+**Verdict:** Approved with fixes applied
+**Findings:** 2 (Proposal: 0, Quality: 0, Security: 0, Tests: 2, Documentation: 0)
+**Fixed in this commit:** 2 (route A — test-only fixes, gate green)
+**Tasks written:** 0 (route B — no bugs or proposal-adherence defects)
+**Awaiting your decision:** 0 (route C — no design or proposal findings)
+**Review-derived:** 0 of 2 (user-observable: 0)
+**Deferred:** 0
+**Grounding:** isolated gate green; per-module coverage gaps unavailable (commands undeclared); 17 scoped guards individually mutated, with follow-up red proofs for both fixes
+**Written:** review.md (Review 1) — 55 lines against design.md's 161
 
-### Completed This Session
-
-- [x] 1.1–1.3 Failure-record tests written first and confirmed red (schema round trip, three except branches, 255 cap, clearing, partial-mutation isolation, initial-load skip, reload/write containment, alarm-send containment)
-- [x] 1.4–1.6 `StateBase.last_error`/`last_error_at` and `InformaPlugin.record_failure` — durable-state reload, bounded summary, `now_aest()` timestamp, best-effort write under the execution guard, alarm-send containment (commit `9c5367b`)
-- [x] 2.1–2.6 Surfaces: `refresh_metadata`, `plugin_list` rows, `admin list` failed-run status, `last-run` output, three-topic MQTT helper with null-run tolerance, third autodiscovery sensor, failure publication ordered after the failure write under the DEBUG gate (commit `ad1e361`)
-- [x] 3.1–3.3 `raise_alarm` logs the alarm message with `exc_info` at every level (commit `44dc37c`)
-- [x] 4.1–4.4 Record `0019` with its index row, amendment blocks and backlinks in `0005`/`0008` with index updates, `AGENTS.md`/`README.md` success-only sentences corrected (this commit)
-
-### Guards mutation-proven red this session
-
-- 255-character cap (`[:LAST_ERROR_MAX]` removed → `test_failure_summary_capped_at_255` red)
-- Empty-state sentinel (initialisation deleted → `test_initial_state_load_failure_skips_persistence` red with `NameError`)
-- Durable-state reload (`durable = state` instead of `load_state()` → `test_failed_main_mutation_not_persisted` red)
-- Alarm containment (try/except unwrapped → both `test_alarm_send_failure_preserves_original_result` params red)
-- Failure publication ordering and DEBUG gate, recovery clearing, and telemetry containment are pinned by `TestFailureTelemetry` (red before group 2's implementation, green after; ordering test drives a patched `write_state`/publish sequence)
-
-### Recommended Test Plan
-
-See `test_plan.md` (written this session, staged with this commit). Short version: `make lint`,
-`make check`, `make test` (355 passed), `make typecheck` (26 passed); narrower pytest selections
-target `TestFailureRecord`, `TestFailureRecordIsolation`, `TestFailureTelemetry`,
-`TestRaiseAlarmLogging`, `TestLastRunOutput` and the `test_admin_list` CLI tests; manual steps for
-a live server cover `admin list`, the API payload, `last-run`, server-log traceback, state file,
-and the retained MQTT topic clearing on recovery.
-
-### Review Recommendation
-
-**Review, scoped to surface `InformaPlugin.execute`/`record_failure` and the MQTT failure path**
-
-Conditions unmet: 2 of 4 — (1) a new mechanism was authored (the durable failure record and its
-write path), and (2) two guards are pinned test-first and red-on-mutation but only two of the six
-behaviour guards were individually mutation-verified this session (the cap, the sentinel, the
-reload, and alarm containment were; the ordering/DEBUG/recovery/telemetry guards were verified at
-whole-claim granularity by the pre-implementation red run, not by individual mutations). Conditions
-3 (`{gate}` green in isolation) and 4 (scope held to the proposal's What Changes) are met. The
-surface diff spans `execute`, a new `record_failure`, and the MQTT helper — enough edges that an
-independent read is worth a round.
-
-| Signal | This session |
-|---|---|
-| Production lines changed | ~180 across `informa/lib/{__init__,plugin,utils}.py`, `informa/admin.py`, `informa/cli.py` |
-| New mechanism, interface or module boundary | Failure-record write path (`record_failure`) plus two `StateBase` common fields and one MQTT topic |
-| Guards added, and mutation-proven red | 4 of 6 individually mutation-verified; the rest pinned test-first (red before implementation) |
-| Behaviours promised, and pinned by a named test | All proposal promises have named tests; some verified at whole-claim granularity |
-| Provenance of this session's work | proposal's What Changes (not review-derived) |
-| Artifact volume | ~460 lines across proposal/design/tasks/report/test_plan + 3 decision records touched |
-
-**What would change this:** a targeted mutation pass over `TestFailureTelemetry`'s ordering,
-DEBUG-gate, recovery and containment guards showing they fail on inversion would drop the unmet
-count to 1 (the new mechanism, which alone justifies the round); conversely a reviewer confirming
-the execution/MQTT path against `design.md` without new findings would close it.
-
-All tasks complete. Next: review — scoped to `InformaPlugin.execute`/`record_failure` and the MQTT
-failure publication path.
+Next: archive.
 
 ## Log
 
 | Date | Stage | Outcome | Commit |
 |---|---|---|---|
 | 2026-12-24 | propose | 16 tasks across 4 groups | 3e73bd6 |
-| 2026-12-24 | review-proposal | Refine; 10 findings corrected; 19 tasks across 4 groups; isolated gate green | (this commit) |
-| 2026-12-24 | implement | 19/19 tasks; 4 group commits; isolated gate green each group; record 0019 + 0005/0008 amendments | (this commit) |
+| 2026-12-24 | review-proposal | Refine; 10 findings corrected; 19 tasks across 4 groups; isolated gate green | 49dfd0f |
+| 2026-12-24 | implement | 19/19 tasks; 4 group commits; isolated gate green each group; record 0019 + 0005/0008 amendments | 3c07140 |
+| 2026-12-24 | review | Review 1 Approved with fixes applied; 2 test-only findings closed; no RN.X tasks; isolated gate green | (this commit) |
