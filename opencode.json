@@ -1,0 +1,6 @@
+{
+  "agents": {
+    "gaw-worker": { "model": "opencode-go/glm-5.3-flash" },
+    "gaw-reviewer": { "model": "opencode-go/kimi-k3.1-pro" }
+  }
+}
