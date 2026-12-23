@@ -21,8 +21,9 @@ authentication failures should fail the run and reach the existing alarm path.
   zero updates.
 - Keep timeouts, connection failures, 429 rate limits, and 5xx responses as transient: log and wait
   for the next scheduled run without emailing an alarm.
-- Add unit tests for the OAuth exchange and failure classification, including an execution-path
-  test that proves an authentication failure alarms without advancing state.
+- Add unit tests for the OAuth exchange and failure classification, including execution-path
+  tests that prove authentication, permanent API, and malformed-token failures alarm without
+  advancing in-memory or persisted state.
 - Amend architecture record `0010` to name the OAuth environment variables in place of
   `TAILSCALE_API_KEY`.
 
