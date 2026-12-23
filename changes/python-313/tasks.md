@@ -12,12 +12,12 @@
 
 ## 2. Remove Python 3.13 dependency deprecation warnings
 
-- [ ] 2.1 Bump `pydantic` from `1.10.16` to `1.10.24` and `arrow` from `1.3.0` to `1.4.0` in
+- [x] 2.1 Bump `pydantic` from `1.10.16` to `1.10.24` and `arrow` from `1.3.0` to `1.4.0` in
   `pyproject.toml`
-- [ ] 2.2 Run `make test` and run the suite with `DeprecationWarning` treated as an error (for example
+- [x] 2.2 Run `make test` and run the suite with `DeprecationWarning` treated as an error (for example
   `hatch run test:pytest -W error::DeprecationWarning test`), confirming the pydantic and arrow warnings
   are gone and the Rocketry, gcsa, eyeD3 and dataclasses-json pins are unchanged
-- [ ] 2.3 Run `{gate}` including `make typecheck` and commit this group
+- [x] 2.3 Run `{gate}` including `make typecheck` and commit this group
 
 ## 3. Maintained minor and patch dependency bumps
 
