@@ -4,7 +4,16 @@ Date: 2026-12-22
 
 ## Status
 
-Accepted
+Accepted (amended)
+
+Amended on 2026-12-24: the premise that there is no running event loop to schedule onto under
+thread execution was wrong. Rocketry 2.5.1's `Task._run_as_thread` starts a worker thread that
+runs `asyncio.run(self._run_as_async(...))`, so a synchronous task function executes with a
+running event loop already on its thread. Calling `asyncio.run` directly from a task function
+consequently raised `RuntimeError: asyncio.run() cannot be called from a running event loop` in
+every scheduled kindle_gcal run since this record was written. Task functions must not call
+`asyncio.run` directly; `run_coro_blocking` in `informa.lib.utils` runs coroutines to completion
+on a fresh loop thread.
 
 ## Context
 
@@ -24,8 +33,8 @@ overlapping.
 - Plugins do not depend on the process working directory. `execute` does not call
   `contextlib.chdir`; state and configuration directories resolve to absolute paths, and the slsk
   cache is written beneath the plugin's state directory.
-- `kindle_gcal.main` completes `capture` with `asyncio.run` before returning. A successful state
-  transition consequently means that the screenshot exists.
+- `kindle_gcal.main` completes `capture` with `run_coro_blocking` before returning. A successful
+  state transition consequently means that the screenshot exists.
 - `InformaPlugin.execute` holds a per-plugin lock. A concurrent second execution raises
   `PluginAlreadyRunning` rather than waiting indefinitely; the CLI contract maps this to HTTP 409.
 

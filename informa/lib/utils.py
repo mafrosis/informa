@@ -1,3 +1,4 @@
+import asyncio
 import contextlib
 import datetime
 import io
@@ -5,10 +6,14 @@ import logging
 import sys
 import threading
 import traceback
-from collections.abc import Iterator
+from collections.abc import Coroutine, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any, TypeVar
 from zoneinfo import ZoneInfo
 
 from informa.lib import mailgun
+
+T = TypeVar('T')
 
 # Active capture levels per logger name, with the level each logger had before its
 # first capture; while captures overlap the logger sits at the most verbose of the
@@ -148,6 +153,26 @@ def now_aest() -> datetime.datetime:
         Current datetime in AEST
     '''
     return datetime.datetime.now(ZoneInfo('Australia/Melbourne'))
+
+
+def run_coro_blocking(coro: Coroutine[Any, Any, T]) -> T:
+    '''
+    Run a coroutine to completion in a fresh thread, regardless of ambient event loop state
+
+    Rocketry's thread execution runs synchronous task functions on a thread whose event loop is
+    already running (see docs/decisions/0013), so asyncio.run cannot be called directly there.
+
+    Args:
+        coro: Coroutine to run to completion on a fresh event loop
+
+    Returns:
+        The coroutine's return value
+
+    Raises:
+        Exception: Whatever the coroutine raises, propagated unchanged
+    '''  # noqa: DOC502 - exceptions from coro re-raise dynamically via Future.result
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        return executor.submit(asyncio.run, coro).result()
 
 
 def raise_alarm(logger: logging.Logger | logging.LoggerAdapter, msg: str, ex: Exception | None = None):

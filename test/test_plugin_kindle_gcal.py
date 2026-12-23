@@ -1,6 +1,9 @@
+import asyncio
+import pytest
 import threading
 from unittest.mock import Mock, patch
 
+from informa.lib.utils import run_coro_blocking
 from informa.plugins import kindle_gcal
 
 
@@ -92,3 +95,79 @@ class TestMainCapture:
 
         assert ret == 1
         assert done.is_set(), 'main returned before capture completed'
+
+
+class TestMainCaptureInsideRunningLoop:
+    '''kindle_gcal.main completes capture even when its thread already has a running event loop
+
+    Rocketry's thread execution runs main on a worker thread via asyncio.run(self._run_as_async(...)),
+    so asyncio.run called directly from main raised RuntimeError on every scheduled run
+    (see docs/decisions/0013). Fails without run_coro_blocking: asyncio.run cannot be called from
+    a running event loop.
+    '''
+
+    def test_main_completes_capture_inside_running_loop(self, tmp_path):
+        done = threading.Event()
+
+        async def fake_capture():
+            done.set()
+
+        async def scenario():
+            # Runs on the asyncio.run loop, like Rocketry's _run_as_async
+            return kindle_gcal.main(None, kindle_gcal.Config(gcal_id='x'))
+
+        events = [kindle_gcal.Event(start=None, end=None, location=None, title='t')]
+
+        with patch.object(kindle_gcal, 'capture', fake_capture):
+            with patch.object(kindle_gcal, 'fetch_calendar', return_value=events):
+                with patch.object(kindle_gcal, 'get_tmpdir', return_value=str(tmp_path)):
+                    ret = asyncio.run(scenario())
+
+        assert ret == 1
+        assert done.is_set(), 'main returned before capture completed'
+
+
+class TestRunCoroBlocking:
+    '''run_coro_blocking runs a coroutine to completion from either ambient loop context
+
+    Fails without the fresh-thread helper: asyncio.run raises RuntimeError when the calling
+    thread already has a running event loop, as Rocketry's thread execution leaves behind
+    (see docs/decisions/0013).
+    '''
+
+    def test_returns_value_with_no_running_loop(self):
+        async def coro():
+            return 42
+
+        assert run_coro_blocking(coro()) == 42
+
+    def test_reraises_coroutine_exception_with_no_running_loop(self):
+        async def coro():
+            raise ValueError('boom')
+
+        with pytest.raises(ValueError, match='boom'):
+            run_coro_blocking(coro())
+
+    def test_returns_value_inside_running_loop(self):
+        results = []
+
+        async def scenario():
+            # Runs on the asyncio.run loop, like Rocketry's _run_as_async
+            async def coro():
+                return 'ok'
+
+            results.append(run_coro_blocking(coro()))
+
+        asyncio.run(scenario())
+
+        assert results == ['ok']
+
+    def test_reraises_coroutine_exception_inside_running_loop(self):
+        async def scenario():
+            async def coro():
+                raise KeyError('missing')
+
+            with pytest.raises(KeyError, match='missing'):
+                run_coro_blocking(coro())
+
+        asyncio.run(scenario())

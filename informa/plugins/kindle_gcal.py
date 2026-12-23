@@ -1,4 +1,3 @@
-import asyncio
 import datetime
 import logging
 import os
@@ -29,6 +28,7 @@ from informa.lib import (
     StateBase,
 )
 from informa.lib.plugin import InformaPlugin
+from informa.lib.utils import run_coro_blocking
 
 logger = PluginAdapter(logging.getLogger('informa'))
 
@@ -82,9 +82,10 @@ def main(_: StateBase, config: Config) -> int:
         render(events)
 
         # Capture calendar as JPEG, running to completion so state is saved only once the
-        # screenshot exists (there is no running event loop to schedule onto under thread
-        # execution; see docs/decisions/0013)
-        asyncio.run(capture())
+        # screenshot exists. Rocketry's thread execution runs main on a thread with a running
+        # event loop, so capture completes on a fresh loop thread via run_coro_blocking
+        # (see docs/decisions/0013)
+        run_coro_blocking(capture())
 
         return len(events)
     return 0
@@ -332,4 +333,4 @@ def render_(plugin: InformaPlugin):
 
 @cli.command('capture')
 def capture_(plugin: InformaPlugin):  # noqa: ARG001
-    asyncio.run(capture())
+    run_coro_blocking(capture())

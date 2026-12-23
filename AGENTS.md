@@ -232,6 +232,9 @@ def current(plugin: InformaPlugin):
 - Scheduled work runs in Rocketry worker threads. Do not rely on the process working directory or
   mutate process-global state (environment variables, `sys.stdout`, logger levels) without scoping
   and restoring it (`0013`, `0018`).
+- Task functions run with a running event loop on their thread (Rocketry's `_run_as_thread` wraps
+  the task function in `asyncio.run`); use `informa.lib.utils.run_coro_blocking` to run a coroutine
+  to completion, never `asyncio.run` directly (`0013`).
 
 #### State and configuration
 

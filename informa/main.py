@@ -105,7 +105,12 @@ class Informa:
 
         @self.fastapi.middleware('http')
         async def log_request(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
-            'Log one line per request with the details that identify API clients'
+            '''
+            Log one line per request with the details that identify API clients
+
+            Returns:
+                The response passed through the rest of the middleware chain
+            '''
             response = await call_next(request)
             logger.info(
                 'HTTP %s %s %s client=%s host=%s ua=%s xff=%s',
