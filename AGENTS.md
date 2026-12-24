@@ -248,6 +248,22 @@ def current(plugin: InformaPlugin):
   an unreadable file is not replaced by failure recording.
 - Do not read state at import time; `load_state()` is on demand (`0015`).
 
+#### Querying plugin failures
+
+- A run failure caught by `InformaPlugin.execute` is recorded in the plugin's state as
+  `last_error` / `last_error_at` on `StateBase` (`0019`); a later successful run clears both.
+- Quickest check: `informa plugin <name> last-run`, which prints
+  `Last error: <class>: <message> (<when>)` when one is recorded.
+- `admin list` marks the failure in its status column (`Enabled (last run failed)`); the message
+  itself is in the API payload — `GET /admin/plugins` rows carry `last_error` and `last_error_at`.
+- MQTT carries a retained `informa/<plugin>/last_error` topic, readable after the fact:
+  `mosquitto_sub -t 'informa/+/last_error' -v`.
+- The raw record is in the state file, and the server log carries the full traceback (`raise_alarm`
+  logs `exc_info` at every level).
+- Not recorded: a scheduled wrapper that bypasses `execute` (those alarm through Rocketry's central
+  handler), and a `main` that returns `0` after logging a missing-config condition — that is a
+  successful run to the framework, so raise `AppError` instead when configuration is required.
+
 #### CLI commands
 
 - Define one Click group per plugin; the group name is what `informa plugin` lists (`my-plugin`,
